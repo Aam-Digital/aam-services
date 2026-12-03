@@ -110,7 +110,7 @@ class KeycloakClientDefinitionFilesTest {
         assertThat(client.isStandardFlowEnabled).isFalse()
         assertThat(client.isImplicitFlowEnabled).isFalse()
         assertThat(client.isDirectAccessGrantsEnabled).isFalse()
-        assertThat(client.defaultClientScopes).containsExactly("roles")
+        assertThat(client.defaultClientScopes).containsExactly("roles", "kc-admin-api")
     }
 
     @Test

@@ -223,6 +223,8 @@ docker compose restart keycloak
 - Under **Keycloak Realm > Clients
   ** ([https://keycloak.localhost/admin/master/console/#/dummy-realm/clients](https://keycloak.localhost/admin/master/console/#/dummy-realm/clients)),
   import the client configuration using [client_config.json from the ndb-setup](https://github.com/Aam-Digital/ndb-setup/tree/master/keycloak).
+  Check under **Client scopes** of the `app` client that it has `kc-admin-api` as a **Default** scope: since
+  Keycloak 26.8.2 the app's user account management only works with it (older copies of the file lack it).
 
 #### 2.3 Create the `aam-backend` client
 
@@ -230,7 +232,7 @@ The imported files only create the public `app` client used by the frontend. Bot
 `replication-backend` and `aam-backend-service` additionally authenticate against the Keycloak
 Admin API as a confidential client named `aam-backend` (see
 `REPLICATION_BACKEND_KEYCLOAK_ADMIN_CLIENT_ID` and the `keycloak.client-id` setting). Its definition,
-with the `realm-management` roles and the `roles` client scope it needs, ships with `aam-backend-service` in
+with the `realm-management` roles and the `roles` and `kc-admin-api` client scopes it needs, ships with `aam-backend-service` in
 [`aam-backend-client.json`](../../application/aam-backend-service/keycloak/aam-backend-client.json). Import it
 (the [README of the definitions](../../application/aam-backend-service/keycloak/README.md) lists the variables
 and the other ways to import it):
@@ -250,6 +252,11 @@ check, like `reporting_read` or `third_party_authentication`, on startup. It onl
 settings (with the same secret as `KEYCLOAK_CLIENTSECRET`) point at this Keycloak and it trusts the Keycloak
 certificate; otherwise it logs a warning, and you create these client scopes by hand and assign them as
 **Default** scopes to your API test clients.
+
+If your local Keycloak ran a version before 26.8.2, Keycloak migrates its database on the first start of the new
+image, but the existing `app` and `aam-backend` clients of **dummy-realm** don't get the `kc-admin-api` scope: Keycloak
+26.8.2 rejects their Admin API calls with 401 without it. Add it to both under **Clients > (client) > Client scopes >
+Add client scope**, as **Default**.
 
 #### 2.4 Create a user
 

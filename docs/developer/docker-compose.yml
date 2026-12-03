@@ -62,7 +62,7 @@ services:
   # ***************************************************************
 
   keycloak:
-    image: ghcr.io/aam-digital/keycloak-aam:26.7.1-0
+    image: ghcr.io/aam-digital/keycloak-aam:26.8.2-1
     container_name: keycloak
     depends_on:
       db-keycloak:

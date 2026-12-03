@@ -47,6 +47,10 @@ The service account holds these `realm-management` roles:
 `query-users` (granted by older deployment scripts) is part of `view-users`, so importing the file removes it from a
 service account that still has it.
 
+Its default client scopes are `roles` and `kc-admin-api`. Keycloak 26.8.2 and later accept only Admin REST API tokens
+that carry the built-in `kc-admin-api` scope, and reject every call of the services with this client without it.
+Keycloak creates that scope in every realm from 26.8.2 on.
+
 ## Getting the files
 
 ```shell
