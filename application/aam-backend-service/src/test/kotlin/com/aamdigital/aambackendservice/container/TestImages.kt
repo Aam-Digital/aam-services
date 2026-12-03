@@ -29,7 +29,7 @@ object TestImages {
     // Our Keycloak image: upstream Keycloak plus the providers the realms use (e.g. the third-party authenticator),
     // the same as the dev stack (docs/developer/docker-compose.yml) and the deployments run.
     // renovate: datasource=docker depName=ghcr.io/aam-digital/keycloak-aam
-    const val KEYCLOAK = "26.7.1-0"
+    const val KEYCLOAK = "26.8.2-1"
 
     // Built from our own repository and always tracked at head; nothing to pin.
     const val SQS = "latest"
