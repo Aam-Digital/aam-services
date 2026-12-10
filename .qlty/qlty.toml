@@ -65,6 +65,9 @@ default = true
 name = "actionlint"
 
 [[plugin]]
+name = "checkov"
+
+[[plugin]]
 name = "hadolint"
 
 [[plugin]]

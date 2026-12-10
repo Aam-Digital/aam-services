@@ -1,0 +1,60 @@
+# Security analysis of the Kotlin and Java code with CodeQL, incl. data flow (taint) tracking for injection
+# vulnerabilities. This is CodeQL's "advanced setup": the default setup does not build the code, and CodeQL only
+# analyses Kotlin that it sees being compiled. Results appear in the PR checks and in GitHub code scanning.
+name: CodeQL
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/codeql.yml'
+      - 'application/**'
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/codeql.yml'
+      - 'application/**'
+  schedule:
+    - cron: '15 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'corretto'
+          java-version: 25
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: java-kotlin
+          build-mode: manual
+
+      # Compile only (no tests, no image). No Gradle build cache: a cached task output would skip the compilation
+      # that CodeQL needs to observe.
+      - name: Build aam-backend-service
+        working-directory: application/aam-backend-service
+        run: ./gradlew compileKotlin compileTestKotlin --no-daemon --no-build-cache
+
+      - name: Build keycloak-third-party-authentication
+        working-directory: application/keycloak-third-party-authentication
+        run: mvn --batch-mode --no-transfer-progress compile
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: /language:java-kotlin
