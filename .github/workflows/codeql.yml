@@ -45,10 +45,14 @@ jobs:
           build-mode: manual
 
       # Compile only (no tests, no image). No Gradle build cache: a cached task output would skip the compilation
-      # that CodeQL needs to observe.
+      # that CodeQL needs to observe. The Kotlin compiler runs inside Gradle with a larger heap: with the CodeQL
+      # extractor attached it runs out of the default memory.
       - name: Build aam-backend-service
         working-directory: application/aam-backend-service
-        run: ./gradlew compileKotlin compileTestKotlin --no-daemon --no-build-cache
+        run: >-
+          ./gradlew compileKotlin compileTestKotlin --no-daemon --no-build-cache
+          -Dorg.gradle.jvmargs=-Xmx6g
+          -Pkotlin.compiler.execution.strategy=in-process
 
       - name: Build keycloak-third-party-authentication
         working-directory: application/keycloak-third-party-authentication
