@@ -35,6 +35,17 @@
             ],
             "datasourceTemplate": "crate",
             "versioningTemplate": "cargo"
+        },
+        {
+            "customType": "regex",
+            "description": "Tool versions passed as action inputs in workflows (e.g. the Trivy binary of trivy-action), annotated with a '# renovate:' comment on the line above. The github-actions manager only updates the 'uses:' reference, not these inputs.",
+            "managerFilePatterns": [
+                "/^\\.github/workflows/[^/]+\\.ya?ml$/"
+            ],
+            "matchStrings": [
+                "#\\s*renovate:\\s*datasource=(?<datasource>[a-z-]+?)\\s+depName=(?<depName>\\S+?)(?:\\s+versioning=(?<versioning>\\S+?))?\\s*\\n\\s*[a-zA-Z0-9_-]+:\\s*[\"']?(?<currentValue>[^\\s\"']+)[\"']?"
+            ],
+            "versioningTemplate": "{{#if versioning}}{{{versioning}}}{{else}}semver-coerced{{/if}}"
         }
     ],
     "packageRules": [
