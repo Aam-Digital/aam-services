@@ -32,6 +32,8 @@ jobs:
           TRIVY_USERNAME: ${{ github.actor }}
           TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         with:
+          # The Trivy binary itself, updated by Renovate through this comment (see renovate.json)
+          # renovate: datasource=github-releases depName=aquasecurity/trivy
           version: v0.77.0
           image-ref: ghcr.io/aam-digital/aam-services:latest
           scanners: vuln

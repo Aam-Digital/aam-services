@@ -37,6 +37,8 @@ jobs:
         with:
           distribution: 'corretto'
           java-version: 25
+          # Downloaded dependencies and the Gradle distribution only; task outputs are never reused (see below)
+          cache: 'gradle'
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
