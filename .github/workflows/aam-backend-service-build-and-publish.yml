@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/aam-backend-service-build-and-publish.yml'
       - '.github/workflows/_module-release.yml'
+      # test and build are required checks: a PR that only changes this workflow would never get them
+      - '.github/workflows/pr-title-lint.yml'
       - 'application/aam-backend-service/**'
   push:
     tags:
