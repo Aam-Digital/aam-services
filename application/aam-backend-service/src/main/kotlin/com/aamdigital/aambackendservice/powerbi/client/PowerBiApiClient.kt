@@ -2,6 +2,7 @@ package com.aamdigital.aambackendservice.powerbi.client
 
 import com.aamdigital.aambackendservice.common.auth.core.AuthConfig
 import com.aamdigital.aambackendservice.common.auth.core.AuthProvider
+import com.aamdigital.aambackendservice.common.auth.core.TokenResponse
 import com.aamdigital.aambackendservice.common.error.ExternalSystemException
 import com.aamdigital.aambackendservice.common.rest.truncateForLog
 import com.aamdigital.aambackendservice.powerbi.core.PowerBiDataset
@@ -75,7 +76,7 @@ class PowerBiApiClient(
         auth: AuthConfig,
         dataset: PowerBiDataset
     ): String? {
-        val token = authProvider.fetchToken(auth)
+        val token = fetchToken(auth)
         try {
             return powerBiClient
                 .post()
@@ -112,12 +113,33 @@ class PowerBiApiClient(
         requestId: String
     ): PowerBiRefreshState? = fetchHistory(auth, dataset, top = HISTORY_SEARCH_DEPTH).find { it.requestId == requestId }
 
+    /**
+     * The shared [AuthProvider] only wraps its own errors, so a rejected sign-in (wrong tenant, client id or secret)
+     * or an unreachable sign-in service would end as an unexplained server error.
+     */
+    private fun fetchToken(auth: AuthConfig): TokenResponse =
+        try {
+            authProvider.fetchToken(auth)
+        } catch (ex: HttpStatusCodeException) {
+            throw ExternalSystemException(
+                cause = ex,
+                message = "Power BI sign-in failed. Check the tenant ID, client ID and client secret.",
+                code = PowerBiError.SIGN_IN_FAILED
+            )
+        } catch (ex: RestClientException) {
+            throw ExternalSystemException(
+                cause = ex,
+                message = "Could not reach the Microsoft sign-in service.",
+                code = PowerBiError.REQUEST_FAILED
+            )
+        }
+
     private fun fetchHistory(
         auth: AuthConfig,
         dataset: PowerBiDataset,
         top: Int
     ): List<PowerBiRefreshState> {
-        val token = authProvider.fetchToken(auth)
+        val token = fetchToken(auth)
         val raw =
             try {
                 powerBiClient

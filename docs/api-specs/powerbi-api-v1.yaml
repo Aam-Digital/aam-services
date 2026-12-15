@@ -179,7 +179,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     PowerBiError:
-      description: Power BI could not be reached or answered unexpectedly (`REQUEST_FAILED`, `RESPONSE_PARSING_ERROR`)
+      description: Power BI could not be reached or answered unexpectedly (`REQUEST_FAILED`, `RESPONSE_PARSING_ERROR`), or rejected the sign-in with the configured credentials (`SIGN_IN_FAILED`)
       content:
         application/json:
           schema:

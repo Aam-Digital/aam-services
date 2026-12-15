@@ -20,6 +20,9 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
+import org.springframework.http.HttpStatus
+import org.springframework.web.client.HttpClientErrorException
+import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
 import java.time.Duration
 import java.time.Instant
@@ -102,6 +105,36 @@ class PowerBiApiClientTest {
 
         assertThat(thrown.code).isEqualTo(PowerBiError.REFRESH_REJECTED)
         assertThat(thrown.message).isEqualTo("Daily refresh limit reached")
+    }
+
+    private fun clientWithFailingSignIn(failure: Exception): PowerBiApiClient {
+        val authProvider: AuthProvider = mock()
+        whenever(authProvider.fetchToken(auth)).thenThrow(failure)
+        return PowerBiApiClient(RestClient.create(), authProvider, jacksonObjectMapper())
+    }
+
+    @Test
+    fun `a rejected sign-in is reported as SIGN_IN_FAILED instead of an unexplained server error`() {
+        val signInClient = clientWithFailingSignIn(HttpClientErrorException(HttpStatus.UNAUTHORIZED))
+
+        val thrown =
+            catchThrowableOfType(ExternalSystemException::class.java) {
+                signInClient.startRefresh(auth, dataset)
+            }
+
+        assertThat(thrown.code).isEqualTo(PowerBiError.SIGN_IN_FAILED)
+    }
+
+    @Test
+    fun `an unreachable sign-in service is reported as REQUEST_FAILED`() {
+        val signInClient = clientWithFailingSignIn(ResourceAccessException("connection refused"))
+
+        val thrown =
+            catchThrowableOfType(ExternalSystemException::class.java) {
+                signInClient.latestRefresh(auth, dataset)
+            }
+
+        assertThat(thrown.code).isEqualTo(PowerBiError.REQUEST_FAILED)
     }
 
     @Test
