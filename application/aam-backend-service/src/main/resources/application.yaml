@@ -54,6 +54,8 @@ features:
     enabled: true
   export-api:
     enabled: false
+  powerbi-api:
+    enabled: false
   skill-api:
     mode: disabled
   notification-api:
