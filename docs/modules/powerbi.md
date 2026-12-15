@@ -17,7 +17,7 @@ The credentials never reach the browser.
 - `GET /v1/powerbi/dashboard`: the dashboards the user may see
 - `POST /v1/powerbi/dashboard/{key}/refresh`: start a refresh, wait up to 30 seconds for it to finish
 - `GET /v1/powerbi/dashboard/{key}/refresh`: the latest refresh
-- `GET|PUT /v1/admin/powerbi/settings`: service principal and dashboards (admins only)
+- `GET|PUT /v1/admin/powerbi/settings`: service principal and up to 100 dashboards (admins only)
 
 ### Check if feature is enabled
 

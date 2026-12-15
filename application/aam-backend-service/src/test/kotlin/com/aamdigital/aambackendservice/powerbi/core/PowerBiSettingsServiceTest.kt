@@ -81,6 +81,15 @@ class PowerBiSettingsServiceTest {
     }
 
     @Test
+    fun `update rejects more than 100 dashboards`() {
+        val dashboards = (0..100).map { sales.copy(key = "d$it") }
+
+        assertThatThrownBy { service.update("tenant", "client", "secret", dashboards) }
+            .isInstanceOf(InvalidArgumentException::class.java)
+            .hasMessageContaining("100")
+    }
+
+    @Test
     fun `credentials never print the secret`() {
         assertThat(PowerBiCredentials("tenant", "client", "top-secret").toString()).doesNotContain("top-secret")
     }

@@ -47,6 +47,7 @@ internal object PowerBiSettingsValidation {
     private val KEY = Regex("^[a-z0-9][a-z0-9-]{0,49}$")
     private val ID = Regex("^[A-Za-z0-9-]{1,64}$")
     private const val MAX_NAME_LENGTH = 100
+    private const val MAX_DASHBOARDS = 100
 
     fun validate(
         tenantId: String,
@@ -55,6 +56,7 @@ internal object PowerBiSettingsValidation {
     ) {
         requireValid(ID.matches(tenantId), "tenantId is invalid.")
         requireValid(ID.matches(clientId), "clientId is invalid.")
+        requireValid(dashboards.size <= MAX_DASHBOARDS, "At most $MAX_DASHBOARDS dashboards.")
         dashboards.forEach { dashboard ->
             requireValid(
                 KEY.matches(dashboard.key),
