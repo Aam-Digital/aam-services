@@ -75,29 +75,19 @@ class PowerBiApiClient(
     fun startRefresh(
         auth: AuthConfig,
         dataset: PowerBiDataset
-    ): String? {
-        val token = fetchToken(auth)
-        try {
-            return powerBiClient
+    ): String? =
+        call(auth, ::mapRejection) { bearer ->
+            powerBiClient
                 .post()
                 .uri(refreshesPath(dataset))
-                .header(HttpHeaders.AUTHORIZATION, "Bearer ${token.token}")
+                .header(HttpHeaders.AUTHORIZATION, bearer)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(mapOf("notifyOption" to "NoNotification"))
                 .retrieve()
                 .toBodilessEntity()
                 .headers
                 .getFirst(REQUEST_ID_HEADER)
-        } catch (ex: HttpStatusCodeException) {
-            throw mapRejection(ex)
-        } catch (ex: RestClientException) {
-            throw ExternalSystemException(
-                cause = ex,
-                message = "Could not reach the Power BI API.",
-                code = PowerBiError.REQUEST_FAILED
-            )
         }
-    }
 
     /** The latest refresh of the dataset, or [PowerBiRefreshStatus.NONE] if it has none yet. */
     fun latestRefresh(
@@ -139,27 +129,41 @@ class PowerBiApiClient(
         dataset: PowerBiDataset,
         top: Int
     ): List<PowerBiRefreshState> {
-        val token = fetchToken(auth)
         val raw =
-            try {
+            call(auth, ::requestFailed) { bearer ->
                 powerBiClient
                     .get()
                     .uri("${refreshesPath(dataset)}?\$top=$top")
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer ${token.token}")
+                    .header(HttpHeaders.AUTHORIZATION, bearer)
                     .accept(MediaType.APPLICATION_JSON)
                     .retrieve()
                     .body(String::class.java)
-            } catch (ex: HttpStatusCodeException) {
-                throw mapRejection(ex)
-            } catch (ex: RestClientException) {
-                throw ExternalSystemException(
-                    cause = ex,
-                    message = "Could not reach the Power BI API.",
-                    code = PowerBiError.REQUEST_FAILED
-                )
             }
 
         return parseHistory(raw)
+    }
+
+    /**
+     * Signs in, then runs [request] with the bearer header. A rejection by Power BI is turned into
+     * the exception [rejected] chooses, as it means something else for a start than for a read.
+     */
+    private fun <T> call(
+        auth: AuthConfig,
+        rejected: (HttpStatusCodeException) -> ExternalSystemException,
+        request: (bearer: String) -> T
+    ): T {
+        val token = fetchToken(auth)
+        try {
+            return request("Bearer ${token.token}")
+        } catch (ex: HttpStatusCodeException) {
+            throw rejected(ex)
+        } catch (ex: RestClientException) {
+            throw ExternalSystemException(
+                cause = ex,
+                message = "Could not reach the Power BI API.",
+                code = PowerBiError.REQUEST_FAILED
+            )
+        }
     }
 
     internal fun parseHistory(raw: String?): List<PowerBiRefreshState> {
@@ -196,26 +200,33 @@ class PowerBiApiClient(
         "/groups/${dataset.workspaceId}/datasets/${dataset.datasetId}/refreshes"
 
     private fun mapRejection(ex: HttpStatusCodeException): ExternalSystemException {
-        val detail =
-            try {
-                objectMapper.readValue(ex.responseBodyAsString, PowerBiErrorDto::class.java).error
-            } catch (ignored: Exception) {
-                // not a Power BI error body; fall back to the HTTP status below
-                null
-            }
-
-        if (detail?.code == REFRESH_IN_PROGRESS_CODE) {
+        if (errorDetail(ex)?.code == REFRESH_IN_PROGRESS_CODE) {
             return ExternalSystemException(
                 cause = ex,
                 message = "A refresh of this dataset is already running.",
                 code = PowerBiError.REFRESH_ALREADY_RUNNING
             )
         }
-
-        return ExternalSystemException(
-            cause = ex,
-            message = detail?.message ?: "Power BI rejected the request (HTTP ${ex.statusCode.value()}).",
-            code = PowerBiError.REFRESH_REJECTED
-        )
+        return rejection(ex, PowerBiError.REFRESH_REJECTED)
     }
+
+    /** Reading the history failed (e.g. unknown dataset, no access): not a rejected refresh. */
+    private fun requestFailed(ex: HttpStatusCodeException) = rejection(ex, PowerBiError.REQUEST_FAILED)
+
+    private fun rejection(
+        ex: HttpStatusCodeException,
+        code: PowerBiError
+    ) = ExternalSystemException(
+        cause = ex,
+        message = errorDetail(ex)?.message ?: "Power BI rejected the request (HTTP ${ex.statusCode.value()}).",
+        code = code
+    )
+
+    private fun errorDetail(ex: HttpStatusCodeException): PowerBiErrorDetailDto? =
+        try {
+            objectMapper.readValue(ex.responseBodyAsString, PowerBiErrorDto::class.java).error
+        } catch (ignored: Exception) {
+            // not a Power BI error body; callers fall back to the HTTP status
+            null
+        }
 }

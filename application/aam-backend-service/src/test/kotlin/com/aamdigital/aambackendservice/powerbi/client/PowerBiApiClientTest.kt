@@ -147,6 +147,20 @@ class PowerBiApiClientTest {
         assertThat(thrown.message).contains("403")
     }
 
+    @Test
+    fun `a rejected status read is REQUEST_FAILED, not a rejected refresh`() {
+        mockWebServer.enqueue(
+            MockResponse()
+                .setResponseCode(404)
+                .setBody("""{"error":{"code":"ItemNotFound","message":"Dataset not found"}}""")
+        )
+
+        val thrown = catchThrowableOfType(ExternalSystemException::class.java) { client.latestRefresh(auth, dataset) }
+
+        assertThat(thrown.code).isEqualTo(PowerBiError.REQUEST_FAILED)
+        assertThat(thrown.message).isEqualTo("Dataset not found")
+    }
+
     @ParameterizedTest
     @CsvSource(
         "Unknown, RUNNING",
