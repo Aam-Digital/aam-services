@@ -10,6 +10,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -24,7 +25,7 @@ class PowerBiSettingsServiceTest {
     private val stock = PowerBiDashboard(key = "stock", name = "Stock", workspaceId = "ws-1", datasetId = "ds-2")
 
     @Test
-    fun `update stores the settings and syncs the permission documents with the previous dashboards`() {
+    fun `update writes the documents, stores the settings, then deletes the documents of removed dashboards`() {
         whenever(repository.find()).thenReturn(
             PowerBiSettings(PowerBiCredentials("tenant", "client", "old-secret"), listOf(sales, stock))
         )
@@ -32,9 +33,11 @@ class PowerBiSettingsServiceTest {
         service.update("tenant", "client", "new-secret", listOf(sales))
 
         val saved = argumentCaptor<PowerBiSettings>()
-        verify(repository).save(saved.capture())
+        val order = inOrder(permissionDocuments, repository)
+        order.verify(permissionDocuments).write(listOf(sales))
+        order.verify(repository).save(saved.capture())
+        order.verify(permissionDocuments).deleteRemoved(previous = listOf(sales, stock), current = listOf(sales))
         assertThat(saved.firstValue.credentials?.clientSecret).isEqualTo("new-secret")
-        verify(permissionDocuments).sync(previous = listOf(sales, stock), current = listOf(sales))
     }
 
     @Test

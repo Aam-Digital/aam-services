@@ -22,19 +22,22 @@ class PowerBiRefreshPermissionDocuments(
         fun documentId(dashboardKey: String) = "$ENTITY_TYPE:$dashboardKey"
     }
 
-    /** Writes the documents of [current] dashboards and deletes those of dashboards no longer in it. */
-    fun sync(
-        previous: List<PowerBiDashboard>,
-        current: List<PowerBiDashboard>
-    ) {
-        current.forEach { dashboard ->
+    /** Writes the document of each dashboard. */
+    fun write(dashboards: List<PowerBiDashboard>) {
+        dashboards.forEach { dashboard ->
             couchDbClient.putDatabaseDocument(
                 database = APP_DATABASE,
                 documentId = documentId(dashboard.key),
                 body = mapOf("name" to dashboard.name)
             )
         }
+    }
 
+    /** Deletes the documents of the [previous] dashboards that are no longer in [current]. */
+    fun deleteRemoved(
+        previous: List<PowerBiDashboard>,
+        current: List<PowerBiDashboard>
+    ) {
         val currentKeys = current.map { it.key }.toSet()
         previous.filterNot { it.key in currentKeys }.forEach { removed ->
             try {

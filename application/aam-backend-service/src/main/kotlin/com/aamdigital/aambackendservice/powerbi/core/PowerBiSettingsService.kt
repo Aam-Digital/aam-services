@@ -39,8 +39,11 @@ class PowerBiSettingsService(
                 credentials = PowerBiCredentials(tenantId = tenantId, clientId = clientId, clientSecret = secret),
                 dashboards = dashboards
             )
+        // documents first and removals last, so that a failure in between never leaves saved settings
+        // whose dashboards have no document (every permission check on them would be denied)
+        permissionDocuments.write(dashboards)
         settingsRepository.save(settings)
-        permissionDocuments.sync(previous = previous?.dashboards ?: emptyList(), current = dashboards)
+        permissionDocuments.deleteRemoved(previous = previous?.dashboards ?: emptyList(), current = dashboards)
         return settings
     }
 }

@@ -75,9 +75,9 @@ class PowerBiSettingsRepositoryTest {
         whenever(couchDbClient.deleteDatabaseDocument("app", "PowerBiRefresh:old"))
             .thenAnswer { throw ExternalSystemException(code = DefaultCouchDbClientErrorCode.NOT_FOUND) }
 
-        PowerBiRefreshPermissionDocuments(
-            couchDbClient
-        ).sync(previous = listOf(sales, old), current = listOf(sales, stock))
+        val documents = PowerBiRefreshPermissionDocuments(couchDbClient)
+        documents.write(listOf(sales, stock))
+        documents.deleteRemoved(previous = listOf(sales, old), current = listOf(sales, stock))
 
         verify(couchDbClient).putDatabaseDocument("app", "PowerBiRefresh:sales", mapOf("name" to "Sales"))
         verify(couchDbClient).putDatabaseDocument("app", "PowerBiRefresh:stock", mapOf("name" to "Stock"))
