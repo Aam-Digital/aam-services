@@ -24,6 +24,7 @@ internal data class RefreshHistoryDto(
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 internal data class RefreshEntryDto(
+    val requestId: String? = null,
     val status: String? = null,
     val startTime: String? = null,
     val endTime: String? = null
@@ -46,7 +47,7 @@ internal data class PowerBiErrorDetailDto(
  * The credentials are passed per call, so they can come from configuration an admin changes at runtime.
  * [powerBiClient] must be a client with the Power BI API base url set (`.../v1.0/myorg`).
  */
-internal class PowerBiApiClient(
+class PowerBiApiClient(
     private val powerBiClient: RestClient,
     private val authProvider: AuthProvider,
     private val objectMapper: ObjectMapper
@@ -54,10 +55,18 @@ internal class PowerBiApiClient(
     companion object {
         /** Error code Power BI sends while a refresh of the dataset is still executing. */
         const val REFRESH_IN_PROGRESS_CODE = "RefreshInProgressException"
+
+        /** Header of the start response with the id the refresh has in the history. */
+        const val REQUEST_ID_HEADER = "RequestId"
+
+        /** How far back the history is searched for a refresh started by us. */
+        private const val HISTORY_SEARCH_DEPTH = 10
     }
 
     /**
      * Starts a refresh. Power BI accepts it with `202` and runs it asynchronously.
+     *
+     * @return the id of the refresh in the history, or null if Power BI did not send one
      *
      * @throws ExternalSystemException with [PowerBiError.REFRESH_ALREADY_RUNNING] if one is already running,
      * or [PowerBiError.REFRESH_REJECTED] for every other rejection by Power BI (e.g. the daily limit)
@@ -65,10 +74,10 @@ internal class PowerBiApiClient(
     fun startRefresh(
         auth: AuthConfig,
         dataset: PowerBiDataset
-    ) {
+    ): String? {
         val token = authProvider.fetchToken(auth)
         try {
-            powerBiClient
+            return powerBiClient
                 .post()
                 .uri(refreshesPath(dataset))
                 .header(HttpHeaders.AUTHORIZATION, "Bearer ${token.token}")
@@ -76,6 +85,8 @@ internal class PowerBiApiClient(
                 .body(mapOf("notifyOption" to "NoNotification"))
                 .retrieve()
                 .toBodilessEntity()
+                .headers
+                .getFirst(REQUEST_ID_HEADER)
         } catch (ex: HttpStatusCodeException) {
             throw mapRejection(ex)
         } catch (ex: RestClientException) {
@@ -91,13 +102,27 @@ internal class PowerBiApiClient(
     fun latestRefresh(
         auth: AuthConfig,
         dataset: PowerBiDataset
-    ): PowerBiRefreshState {
+    ): PowerBiRefreshState =
+        fetchHistory(auth, dataset, top = 1).firstOrNull() ?: PowerBiRefreshState(PowerBiRefreshStatus.NONE)
+
+    /** The refresh with Power BI's [requestId], or null if it is not in the recent history (yet). */
+    fun findRefresh(
+        auth: AuthConfig,
+        dataset: PowerBiDataset,
+        requestId: String
+    ): PowerBiRefreshState? = fetchHistory(auth, dataset, top = HISTORY_SEARCH_DEPTH).find { it.requestId == requestId }
+
+    private fun fetchHistory(
+        auth: AuthConfig,
+        dataset: PowerBiDataset,
+        top: Int
+    ): List<PowerBiRefreshState> {
         val token = authProvider.fetchToken(auth)
         val raw =
             try {
                 powerBiClient
                     .get()
-                    .uri("${refreshesPath(dataset)}?\$top=1")
+                    .uri("${refreshesPath(dataset)}?\$top=$top")
                     .header(HttpHeaders.AUTHORIZATION, "Bearer ${token.token}")
                     .accept(MediaType.APPLICATION_JSON)
                     .retrieve()
@@ -112,26 +137,29 @@ internal class PowerBiApiClient(
                 )
             }
 
-        return parseLatest(raw)
+        return parseHistory(raw)
     }
 
-    internal fun parseLatest(raw: String?): PowerBiRefreshState {
-        val entry =
+    internal fun parseHistory(raw: String?): List<PowerBiRefreshState> {
+        val entries =
             try {
-                objectMapper.readValue(raw, RefreshHistoryDto::class.java).value.firstOrNull()
+                objectMapper.readValue(raw, RefreshHistoryDto::class.java).value
             } catch (ex: Exception) {
                 throw ExternalSystemException(
                     cause = ex,
                     message = "Could not parse the Power BI refresh history (response body: ${raw.truncateForLog()}).",
                     code = PowerBiError.RESPONSE_PARSING_ERROR
                 )
-            } ?: return PowerBiRefreshState(PowerBiRefreshStatus.NONE)
+            }
 
-        return PowerBiRefreshState(
-            status = mapStatus(entry.status),
-            startTime = entry.startTime?.let(Instant::parse),
-            endTime = entry.endTime?.let(Instant::parse)
-        )
+        return entries.map { entry ->
+            PowerBiRefreshState(
+                status = mapStatus(entry.status),
+                startTime = entry.startTime?.let(Instant::parse),
+                endTime = entry.endTime?.let(Instant::parse),
+                requestId = entry.requestId
+            )
+        }
     }
 
     /** Power BI reports a running refresh as `Unknown`; everything that is not completed counts as failed. */

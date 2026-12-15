@@ -1,0 +1,165 @@
+package com.aamdigital.aambackendservice.powerbi.core
+
+import com.aamdigital.aambackendservice.common.error.AamException
+import com.aamdigital.aambackendservice.common.error.ExternalSystemException
+import com.aamdigital.aambackendservice.common.error.ForbiddenAccessException
+import com.aamdigital.aambackendservice.common.error.NotFoundException
+import com.aamdigital.aambackendservice.common.permission.core.PermissionCheckClient
+import com.aamdigital.aambackendservice.powerbi.client.PowerBiApiClient
+import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshLog
+import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshLogEntry
+import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshPermissionDocuments
+import org.slf4j.LoggerFactory
+import java.time.Clock
+import java.time.Duration
+
+/**
+ * Lists the dashboards a user may see, and starts and reads their Power BI refreshes,
+ * each checked against the user's permissions on the dashboard's `PowerBiRefresh` document.
+ *
+ * @param refreshWait how long [startRefresh] waits for the refresh to finish before answering "running"
+ * @param pollInterval how often Power BI is asked while waiting
+ */
+class PowerBiRefreshService(
+    private val settingsService: PowerBiSettingsService,
+    private val apiClient: PowerBiApiClient,
+    private val permissionCheckClient: PermissionCheckClient,
+    private val refreshLog: PowerBiRefreshLog,
+    private val refreshWait: Duration,
+    private val pollInterval: Duration,
+    private val clock: Clock = Clock.systemUTC(),
+    private val sleep: (Duration) -> Unit = { Thread.sleep(it) }
+) {
+    private val logger = LoggerFactory.getLogger(javaClass)
+
+    fun listDashboards(userIdentifier: String): List<PowerBiDashboard> =
+        settingsService
+            .find()
+            ?.dashboards
+            .orEmpty()
+            .filter { isAllowed(userIdentifier, it, "read") }
+
+    fun latestRefresh(
+        userIdentifier: String,
+        dashboardKey: String
+    ): PowerBiRefreshState {
+        val (credentials, dashboard) = resolve(userIdentifier, dashboardKey, "read")
+        return apiClient.latestRefresh(credentials.toAuthConfig(), dashboard.toDataset())
+    }
+
+    /**
+     * Starts a refresh unless one is running, then waits up to [refreshWait] for it to finish.
+     *
+     * @return the refresh, still [PowerBiRefreshStatus.RUNNING] if it did not finish in time
+     * @throws ExternalSystemException with [PowerBiError.REFRESH_ALREADY_RUNNING] if a refresh is running
+     */
+    fun startRefresh(
+        userIdentifier: String,
+        dashboardKey: String
+    ): PowerBiRefreshState {
+        val (credentials, dashboard) = resolve(userIdentifier, dashboardKey, "update")
+        val auth = credentials.toAuthConfig()
+        val dataset = dashboard.toDataset()
+        val requestedAt = clock.instant().toString()
+
+        val requestId =
+            try {
+                // checked first so that a running refresh does not cost one of the dataset's daily refreshes
+                if (apiClient.latestRefresh(auth, dataset).status == PowerBiRefreshStatus.RUNNING) {
+                    throw ExternalSystemException(
+                        message = "A refresh of this dataset is already running.",
+                        code = PowerBiError.REFRESH_ALREADY_RUNNING
+                    )
+                }
+                apiClient.startRefresh(auth, dataset)
+            } catch (ex: AamException) {
+                record(dashboardKey, userIdentifier, requestedAt, outcome = ex.code.toString(), requestId = null)
+                throw ex
+            }
+
+        record(dashboardKey, userIdentifier, requestedAt, outcome = "STARTED", requestId = requestId)
+
+        if (requestId == null) return PowerBiRefreshState(PowerBiRefreshStatus.RUNNING)
+        return awaitResult { apiClient.findRefresh(auth, dataset, requestId) } ?: PowerBiRefreshState(
+            status = PowerBiRefreshStatus.RUNNING,
+            requestId = requestId
+        )
+    }
+
+    private fun awaitResult(fetch: () -> PowerBiRefreshState?): PowerBiRefreshState? {
+        var waited = Duration.ZERO
+        var latest = fetch()
+        while (latest?.status.isStillRunning() && waited < refreshWait) {
+            sleep(pollInterval)
+            waited += pollInterval
+            latest = fetch() ?: latest
+        }
+        return latest
+    }
+
+    /** A refresh not in the history yet counts as running. */
+    private fun PowerBiRefreshStatus?.isStillRunning() = this == null || this == PowerBiRefreshStatus.RUNNING
+
+    private fun resolve(
+        userIdentifier: String,
+        dashboardKey: String,
+        action: String
+    ): Pair<PowerBiCredentials, PowerBiDashboard> {
+        val settings = settingsService.find()
+        val dashboard =
+            settings?.dashboards?.find { it.key == dashboardKey }
+                ?: throw NotFoundException(
+                    message = "No Power BI dashboard '$dashboardKey'.",
+                    code = PowerBiError.DASHBOARD_NOT_FOUND
+                )
+
+        // checked before revealing whether the credentials are configured
+        if (!isAllowed(userIdentifier, dashboard, action)) {
+            throw ForbiddenAccessException(
+                message = "Missing '$action' permission on ${PowerBiRefreshPermissionDocuments.ENTITY_TYPE}.",
+                code = PowerBiError.ACCESS_DENIED
+            )
+        }
+
+        val credentials =
+            settings.credentials ?: throw NotFoundException(
+                message = "Power BI credentials are not configured.",
+                code = PowerBiError.NOT_CONFIGURED
+            )
+        return credentials to dashboard
+    }
+
+    private fun isAllowed(
+        userIdentifier: String,
+        dashboard: PowerBiDashboard,
+        action: String
+    ): Boolean =
+        permissionCheckClient.checkPermissions(
+            userIds = listOf(userIdentifier),
+            entityId = PowerBiRefreshPermissionDocuments.documentId(dashboard.key),
+            action = action
+        )[userIdentifier] == true
+
+    /** A failed log write must not fail the refresh itself, which has already been started. */
+    private fun record(
+        dashboardKey: String,
+        userIdentifier: String,
+        requestedAt: String,
+        outcome: String,
+        requestId: String?
+    ) {
+        try {
+            refreshLog.record(
+                PowerBiRefreshLogEntry(
+                    dashboardKey = dashboardKey,
+                    userIdentifier = userIdentifier,
+                    requestedAt = requestedAt,
+                    outcome = outcome,
+                    requestId = requestId
+                )
+            )
+        } catch (ex: Exception) {
+            logger.error("Could not record the Power BI refresh of dashboard {}", dashboardKey, ex)
+        }
+    }
+}

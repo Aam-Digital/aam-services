@@ -1,0 +1,83 @@
+package com.aamdigital.aambackendservice.powerbi.controller
+
+import com.aamdigital.aambackendservice.common.error.ExternalSystemException
+import com.aamdigital.aambackendservice.common.error.ForbiddenAccessException
+import com.aamdigital.aambackendservice.common.error.HttpErrorDto
+import com.aamdigital.aambackendservice.powerbi.core.PowerBiCredentials
+import com.aamdigital.aambackendservice.powerbi.core.PowerBiDashboard
+import com.aamdigital.aambackendservice.powerbi.core.PowerBiError
+import com.aamdigital.aambackendservice.powerbi.core.PowerBiRefreshService
+import com.aamdigital.aambackendservice.powerbi.core.PowerBiSettings
+import com.aamdigital.aambackendservice.powerbi.core.PowerBiSettingsService
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
+import org.springframework.security.oauth2.jwt.Jwt
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
+
+class PowerBiControllerTest {
+    private val refreshService = mock<PowerBiRefreshService>()
+    private val settingsService = mock<PowerBiSettingsService>()
+    private val controller = PowerBiController(refreshService)
+    private val adminController = PowerBiAdminController(settingsService)
+
+    private fun token(subject: String?) =
+        JwtAuthenticationToken(
+            Jwt
+                .withTokenValue("token")
+                .header("alg", "none")
+                .claim("azp", "app")
+                .apply { if (subject != null) subject(subject) }
+                .build()
+        )
+
+    @ParameterizedTest
+    @CsvSource(
+        "REFRESH_ALREADY_RUNNING, 409",
+        "REFRESH_REJECTED, 422",
+        "REQUEST_FAILED, 502"
+    )
+    fun `Power BI errors of a start map to their HTTP status`(
+        code: PowerBiError,
+        status: Int
+    ) {
+        whenever(refreshService.startRefresh("user-1", "sales"))
+            .thenAnswer { throw ExternalSystemException(message = "Power BI says no", code = code) }
+
+        val response = controller.startRefresh("sales", token("user-1"))
+
+        assertThat(response.statusCode.value()).isEqualTo(status)
+        assertThat((response.body as HttpErrorDto).errorCode).isEqualTo(code.name)
+    }
+
+    @Test
+    fun `a missing permission is forbidden`() {
+        whenever(refreshService.latestRefresh("user-1", "sales"))
+            .thenAnswer { throw ForbiddenAccessException(message = "no", code = PowerBiError.ACCESS_DENIED) }
+
+        assertThat(controller.fetchLatestRefresh("sales", token("user-1")).statusCode.value()).isEqualTo(403)
+    }
+
+    @Test
+    fun `a token without subject is rejected`() {
+        assertThat(controller.fetchDashboards(token(null)).statusCode.value()).isEqualTo(400)
+    }
+
+    @Test
+    fun `the admin settings never contain the client secret`() {
+        whenever(settingsService.find()).thenReturn(
+            PowerBiSettings(
+                PowerBiCredentials("tenant", "client", "top-secret"),
+                listOf(PowerBiDashboard("sales", "Sales", "ws-1", "ds-1"))
+            )
+        )
+
+        val body = adminController.fetchSettings().body as PowerBiSettingsDto
+
+        assertThat(body.clientSecretConfigured).isTrue()
+        assertThat(body.toString()).doesNotContain("top-secret")
+    }
+}

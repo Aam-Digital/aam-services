@@ -1,0 +1,192 @@
+package com.aamdigital.aambackendservice.powerbi.core
+
+import com.aamdigital.aambackendservice.common.error.ExternalSystemException
+import com.aamdigital.aambackendservice.common.error.ForbiddenAccessException
+import com.aamdigital.aambackendservice.common.error.NotFoundException
+import com.aamdigital.aambackendservice.common.permission.core.PermissionCheckClient
+import com.aamdigital.aambackendservice.powerbi.client.PowerBiApiClient
+import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshLog
+import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshLogEntry
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.assertj.core.api.Assertions.catchThrowableOfType
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.eq
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+
+class PowerBiRefreshServiceTest {
+    private val sales = PowerBiDashboard(key = "sales", name = "Sales", workspaceId = "ws-1", datasetId = "ds-1")
+    private val stock = PowerBiDashboard(key = "stock", name = "Stock", workspaceId = "ws-1", datasetId = "ds-2")
+    private val credentials = PowerBiCredentials("tenant", "client", "secret")
+    private val auth = credentials.toAuthConfig()
+
+    private val settingsService = mock<PowerBiSettingsService>()
+    private val apiClient = mock<PowerBiApiClient>()
+    private val permissionCheckClient = mock<PermissionCheckClient>()
+    private val refreshLog = mock<PowerBiRefreshLog>()
+    private val sleeps = mutableListOf<Duration>()
+
+    private val service =
+        PowerBiRefreshService(
+            settingsService = settingsService,
+            apiClient = apiClient,
+            permissionCheckClient = permissionCheckClient,
+            refreshLog = refreshLog,
+            refreshWait = Duration.ofSeconds(6),
+            pollInterval = Duration.ofSeconds(2),
+            clock = Clock.fixed(Instant.parse("2026-12-15T10:00:00Z"), ZoneOffset.UTC),
+            sleep = { sleeps.add(it) }
+        )
+
+    @BeforeEach
+    fun setUp() {
+        whenever(settingsService.find()).thenReturn(PowerBiSettings(credentials, listOf(sales, stock)))
+        allow("PowerBiRefresh:sales", "read", true)
+        allow("PowerBiRefresh:sales", "update", true)
+        allow("PowerBiRefresh:stock", "read", false)
+        allow("PowerBiRefresh:stock", "update", false)
+        whenever(apiClient.latestRefresh(auth, sales.toDataset()))
+            .thenReturn(PowerBiRefreshState(PowerBiRefreshStatus.COMPLETED))
+    }
+
+    private fun allow(
+        entityId: String,
+        action: String,
+        permitted: Boolean
+    ) {
+        whenever(permissionCheckClient.checkPermissions(listOf("user-1"), entityId, action))
+            .thenReturn(mapOf("user-1" to permitted))
+    }
+
+    private fun loggedEntry(): PowerBiRefreshLogEntry {
+        val entry = argumentCaptor<PowerBiRefreshLogEntry>()
+        verify(refreshLog).record(entry.capture())
+        return entry.firstValue
+    }
+
+    @Test
+    fun `listDashboards returns only the dashboards the user may read`() {
+        assertThat(service.listDashboards("user-1")).containsExactly(sales)
+    }
+
+    @Test
+    fun `a failed or empty permission check denies`() {
+        whenever(permissionCheckClient.checkPermissions(listOf("user-1"), "PowerBiRefresh:sales", "read"))
+            .thenReturn(emptyMap())
+
+        assertThat(service.listDashboards("user-1")).isEmpty()
+    }
+
+    @Test
+    fun `startRefresh without update permission is forbidden and starts nothing`() {
+        assertThatThrownBy { service.startRefresh("user-1", "stock") }
+            .isInstanceOf(ForbiddenAccessException::class.java)
+        verify(apiClient, never()).startRefresh(any(), any())
+    }
+
+    @Test
+    fun `an unknown dashboard is not found`() {
+        assertThatThrownBy { service.latestRefresh("user-1", "unknown") }
+            .isInstanceOf(NotFoundException::class.java)
+    }
+
+    @Test
+    fun `missing credentials are reported only to users with permission`() {
+        whenever(settingsService.find()).thenReturn(PowerBiSettings(null, listOf(sales, stock)))
+
+        val thrown = catchThrowableOfType(NotFoundException::class.java) { service.latestRefresh("user-1", "sales") }
+
+        assertThat(thrown.code).isEqualTo(PowerBiError.NOT_CONFIGURED)
+        assertThatThrownBy { service.latestRefresh("user-1", "stock") }
+            .isInstanceOf(ForbiddenAccessException::class.java)
+    }
+
+    @Test
+    fun `startRefresh does not start a second refresh while one is running, and logs the attempt`() {
+        whenever(apiClient.latestRefresh(auth, sales.toDataset()))
+            .thenReturn(PowerBiRefreshState(PowerBiRefreshStatus.RUNNING))
+
+        val thrown =
+            catchThrowableOfType(ExternalSystemException::class.java) { service.startRefresh("user-1", "sales") }
+
+        assertThat(thrown.code).isEqualTo(PowerBiError.REFRESH_ALREADY_RUNNING)
+        verify(apiClient, never()).startRefresh(any(), any())
+        assertThat(loggedEntry().outcome).isEqualTo("REFRESH_ALREADY_RUNNING")
+    }
+
+    @Test
+    fun `startRefresh waits until the started refresh has finished`() {
+        whenever(apiClient.startRefresh(auth, sales.toDataset())).thenReturn("req-1")
+        whenever(apiClient.findRefresh(auth, sales.toDataset(), "req-1")).thenReturn(
+            null,
+            PowerBiRefreshState(PowerBiRefreshStatus.RUNNING, requestId = "req-1"),
+            PowerBiRefreshState(PowerBiRefreshStatus.COMPLETED, requestId = "req-1")
+        )
+
+        val state = service.startRefresh("user-1", "sales")
+
+        assertThat(state.status).isEqualTo(PowerBiRefreshStatus.COMPLETED)
+        assertThat(sleeps).hasSize(2)
+        assertThat(loggedEntry())
+            .isEqualTo(
+                PowerBiRefreshLogEntry(
+                    dashboardKey = "sales",
+                    userIdentifier = "user-1",
+                    requestedAt = "2026-12-15T10:00:00Z",
+                    outcome = "STARTED",
+                    requestId = "req-1"
+                )
+            )
+    }
+
+    @Test
+    fun `startRefresh answers running when the refresh takes longer than the wait`() {
+        whenever(apiClient.startRefresh(auth, sales.toDataset())).thenReturn("req-1")
+        whenever(apiClient.findRefresh(auth, sales.toDataset(), "req-1"))
+            .thenReturn(PowerBiRefreshState(PowerBiRefreshStatus.RUNNING, requestId = "req-1"))
+
+        val state = service.startRefresh("user-1", "sales")
+
+        assertThat(state.status).isEqualTo(PowerBiRefreshStatus.RUNNING)
+        assertThat(sleeps).hasSize(3)
+    }
+
+    @Test
+    fun `startRefresh answers running without waiting when Power BI sent no request id`() {
+        whenever(apiClient.startRefresh(auth, sales.toDataset())).thenReturn(null)
+
+        assertThat(service.startRefresh("user-1", "sales").status).isEqualTo(PowerBiRefreshStatus.RUNNING)
+        verify(apiClient, never()).findRefresh(any(), any(), any())
+    }
+
+    @Test
+    fun `a rejected start is logged with its error code`() {
+        whenever(apiClient.startRefresh(auth, sales.toDataset())).thenAnswer {
+            throw ExternalSystemException(message = "Daily limit", code = PowerBiError.REFRESH_REJECTED)
+        }
+
+        assertThatThrownBy { service.startRefresh("user-1", "sales") }.hasMessage("Daily limit")
+        assertThat(loggedEntry().outcome).isEqualTo("REFRESH_REJECTED")
+    }
+
+    @Test
+    fun `a failing log write does not fail a started refresh`() {
+        whenever(apiClient.startRefresh(auth, sales.toDataset())).thenReturn("req-1")
+        whenever(apiClient.findRefresh(eq(auth), eq(sales.toDataset()), eq("req-1")))
+            .thenReturn(PowerBiRefreshState(PowerBiRefreshStatus.COMPLETED, requestId = "req-1"))
+        doThrow(RuntimeException("CouchDB down")).whenever(refreshLog).record(any())
+
+        assertThat(service.startRefresh("user-1", "sales").status).isEqualTo(PowerBiRefreshStatus.COMPLETED)
+    }
+}

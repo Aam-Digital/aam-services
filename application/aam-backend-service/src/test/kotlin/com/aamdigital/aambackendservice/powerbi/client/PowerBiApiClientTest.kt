@@ -64,10 +64,10 @@ class PowerBiApiClientTest {
     }
 
     @Test
-    fun `startRefresh posts to the dataset refreshes with the bearer token`() {
-        mockWebServer.enqueue(MockResponse().setResponseCode(202))
+    fun `startRefresh posts to the dataset refreshes with the bearer token and returns the request id`() {
+        mockWebServer.enqueue(MockResponse().setResponseCode(202).addHeader("RequestId", "req-1"))
 
-        client.startRefresh(auth, dataset)
+        assertThat(client.startRefresh(auth, dataset)).isEqualTo("req-1")
 
         val request = mockWebServer.takeRequest()
         assertThat(request.method).isEqualTo("POST")
@@ -151,6 +151,27 @@ class PowerBiApiClientTest {
 
         assertThat(state.status).isEqualTo(PowerBiRefreshStatus.RUNNING)
         assertThat(state.endTime).isNull()
+    }
+
+    @Test
+    fun `findRefresh returns the refresh with the request id from the recent history`() {
+        mockWebServer.enqueue(
+            MockResponse().setBody(
+                """{"value":[{"requestId":"req-2","status":"Unknown"},{"requestId":"req-1","status":"Completed"}]}"""
+            )
+        )
+
+        val state = client.findRefresh(auth, dataset, "req-1")
+
+        assertThat(state?.status).isEqualTo(PowerBiRefreshStatus.COMPLETED)
+        assertThat(mockWebServer.takeRequest().path).endsWith("/refreshes?\$top=10")
+    }
+
+    @Test
+    fun `findRefresh returns null while the refresh is not in the history yet`() {
+        mockWebServer.enqueue(MockResponse().setBody("""{"value":[{"requestId":"older","status":"Completed"}]}"""))
+
+        assertThat(client.findRefresh(auth, dataset, "req-1")).isNull()
     }
 
     @Test
