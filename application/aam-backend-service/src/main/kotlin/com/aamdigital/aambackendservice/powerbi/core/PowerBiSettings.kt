@@ -11,11 +11,15 @@ class PowerBiCredentials(
     val clientId: String,
     val clientSecret: String
 ) {
-    fun toAuthConfig() =
+    companion object {
+        const val DEFAULT_AUTHORITY = "https://login.microsoftonline.com"
+    }
+
+    fun toAuthConfig(authorityBasePath: String = DEFAULT_AUTHORITY) =
         AuthConfig(
             clientId = clientId,
             clientSecret = clientSecret,
-            tokenEndpoint = "https://login.microsoftonline.com/$tenantId/oauth2/v2.0/token",
+            tokenEndpoint = "$authorityBasePath/$tenantId/oauth2/v2.0/token",
             grantType = "client_credentials",
             scope = "https://analysis.windows.net/powerbi/api/.default"
         )

@@ -53,6 +53,8 @@ powerbi-api-client-configuration:
   # how long starting a refresh waits for it to finish before answering "RUNNING"
   refresh-wait-in-seconds: 30
   refresh-poll-interval-in-seconds: 2
+  # where the app registration signs in (e.g. a mock server in tests)
+  authority-base-path: https://login.microsoftonline.com
 ```
 
 The client secret is stored encrypted with `crypto-configuration.secret`; changing that secret makes the stored

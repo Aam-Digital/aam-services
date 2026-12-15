@@ -7,6 +7,7 @@ import com.aamdigital.aambackendservice.common.permission.core.PermissionCheckCl
 import com.aamdigital.aambackendservice.common.rest.requestFactoryWithTimeout
 import com.aamdigital.aambackendservice.powerbi.ConditionalOnPowerBiApiEnabled
 import com.aamdigital.aambackendservice.powerbi.client.PowerBiApiClient
+import com.aamdigital.aambackendservice.powerbi.core.PowerBiCredentials
 import com.aamdigital.aambackendservice.powerbi.core.PowerBiRefreshService
 import com.aamdigital.aambackendservice.powerbi.core.PowerBiSettingsService
 import com.aamdigital.aambackendservice.powerbi.repository.CouchDbPowerBiSettingsRepository
@@ -23,6 +24,7 @@ import java.time.Duration
 /**
  * @property refreshWaitInSeconds how long starting a refresh waits for it to finish before answering "running"
  * @property refreshPollIntervalInSeconds how often Power BI is asked while waiting
+ * @property authorityBasePath the sign-in service of the Power BI app registration
  */
 @ConfigurationProperties("powerbi-api-client-configuration")
 @ConditionalOnPowerBiApiEnabled
@@ -30,7 +32,8 @@ class PowerBiApiClientConfiguration(
     val basePath: String = "https://api.powerbi.com/v1.0/myorg",
     val responseTimeoutInSeconds: Int = 30,
     val refreshWaitInSeconds: Int = 30,
-    val refreshPollIntervalInSeconds: Int = 2
+    val refreshPollIntervalInSeconds: Int = 2,
+    val authorityBasePath: String = PowerBiCredentials.DEFAULT_AUTHORITY
 )
 
 @Configuration
@@ -74,6 +77,7 @@ class PowerBiApiConfiguration {
         permissionCheckClient = permissionCheckClient,
         refreshLog = PowerBiRefreshLog(couchDbClient),
         refreshWait = Duration.ofSeconds(configuration.refreshWaitInSeconds.toLong()),
-        pollInterval = Duration.ofSeconds(configuration.refreshPollIntervalInSeconds.toLong())
+        pollInterval = Duration.ofSeconds(configuration.refreshPollIntervalInSeconds.toLong()),
+        authorityBasePath = configuration.authorityBasePath
     )
 }
