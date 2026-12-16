@@ -62,6 +62,9 @@ class PowerBiApiClient(
 
         /** How far back the history is searched for a refresh started by us. */
         private const val HISTORY_SEARCH_DEPTH = 10
+
+        /** How many refreshes are read to count the recent ones; Power BI keeps at most 60 by default. */
+        private const val RECENT_REFRESHES = 60
     }
 
     /**
@@ -95,6 +98,12 @@ class PowerBiApiClient(
         dataset: PowerBiDataset
     ): PowerBiRefreshState =
         fetchHistory(auth, dataset, top = 1).firstOrNull() ?: PowerBiRefreshState(PowerBiRefreshStatus.NONE)
+
+    /** The most recent refreshes of the dataset, newest first. */
+    fun recentRefreshes(
+        auth: AuthConfig,
+        dataset: PowerBiDataset
+    ): List<PowerBiRefreshState> = fetchHistory(auth, dataset, top = RECENT_REFRESHES)
 
     /** The refresh with Power BI's [requestId], or null if it is not in the recent history (yet). */
     fun findRefresh(

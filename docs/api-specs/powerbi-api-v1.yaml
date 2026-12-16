@@ -208,6 +208,12 @@ components:
           type: string
           format: date-time
           nullable: true
+        refreshesLast24Hours:
+          type: integer
+          nullable: true
+          description: >
+            How many refreshes of any kind (e.g. scheduled ones too) started in the last 24 hours, as far as
+            Power BI's recent history reaches. Only set in the status response, not when a refresh is started.
     DashboardSettings:
       type: object
       required: [ key, name, workspaceId, datasetId ]

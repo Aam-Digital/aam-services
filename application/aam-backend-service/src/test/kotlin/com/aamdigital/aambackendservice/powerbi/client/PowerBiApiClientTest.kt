@@ -189,6 +189,22 @@ class PowerBiApiClientTest {
     }
 
     @Test
+    fun `recentRefreshes reads the recent history, newest first`() {
+        mockWebServer.enqueue(
+            MockResponse().setBody(
+                """{"value":[{"status":"Completed","refreshType":"ViaApi","startTime":"2026-12-16T07:13:24.707Z"},{"status":"Failed","startTime":"2026-12-16T06:58:37.460Z"}]}"""
+            )
+        )
+
+        val refreshes = client.recentRefreshes(auth, dataset)
+
+        assertThat(refreshes.map { it.status })
+            .containsExactly(PowerBiRefreshStatus.COMPLETED, PowerBiRefreshStatus.FAILED)
+        assertThat(mockWebServer.takeRequest().path)
+            .isEqualTo("/v1.0/myorg/groups/ws-1/datasets/ds-1/refreshes?\$top=60")
+    }
+
+    @Test
     fun `latestRefresh has no end time while the refresh is running`() {
         mockWebServer.enqueue(
             MockResponse().setBody("""{"value":[{"status":"Unknown","startTime":"2026-12-14T14:49:31.213Z"}]}""")

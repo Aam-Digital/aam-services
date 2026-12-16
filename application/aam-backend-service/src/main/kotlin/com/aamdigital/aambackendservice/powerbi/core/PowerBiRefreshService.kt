@@ -35,6 +35,10 @@ class PowerBiRefreshService(
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
+    private companion object {
+        val USAGE_WINDOW: Duration = Duration.ofHours(24)
+    }
+
     fun listDashboards(userIdentifier: String): List<PowerBiDashboard> =
         settingsService
             .find()
@@ -42,12 +46,16 @@ class PowerBiRefreshService(
             .orEmpty()
             .filter { isAllowed(userIdentifier, it, Action.READ) }
 
+    /** The latest refresh of the dashboard's dataset, with the number of refreshes started in the last 24 hours. */
     fun latestRefresh(
         userIdentifier: String,
         dashboardKey: String
     ): PowerBiRefreshState {
         val target = resolve(userIdentifier, dashboardKey, Action.READ)
-        return apiClient.latestRefresh(target.auth, target.dataset)
+        val recent = apiClient.recentRefreshes(target.auth, target.dataset)
+        val since = clock.instant().minus(USAGE_WINDOW)
+        return (recent.firstOrNull() ?: PowerBiRefreshState(PowerBiRefreshStatus.NONE))
+            .copy(refreshesLast24Hours = recent.count { it.startTime?.isBefore(since) == false })
     }
 
     /**

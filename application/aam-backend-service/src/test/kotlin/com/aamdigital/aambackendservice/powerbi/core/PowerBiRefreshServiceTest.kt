@@ -96,6 +96,33 @@ class PowerBiRefreshServiceTest {
     }
 
     @Test
+    fun `the status counts the refreshes of the last 24 hours`() {
+        val now = Instant.parse("2026-12-15T10:00:00Z")
+        whenever(apiClient.recentRefreshes(auth, sales.toDataset())).thenReturn(
+            listOf(
+                PowerBiRefreshState(PowerBiRefreshStatus.COMPLETED, startTime = now.minusSeconds(60)),
+                PowerBiRefreshState(PowerBiRefreshStatus.FAILED, startTime = now.minus(Duration.ofHours(23))),
+                PowerBiRefreshState(PowerBiRefreshStatus.COMPLETED, startTime = now.minus(Duration.ofHours(25)))
+            )
+        )
+
+        val state = service.latestRefresh("user-1", "sales")
+
+        assertThat(state.status).isEqualTo(PowerBiRefreshStatus.COMPLETED)
+        assertThat(state.refreshesLast24Hours).isEqualTo(2)
+    }
+
+    @Test
+    fun `the status of a dataset without refreshes is none, used zero times`() {
+        whenever(apiClient.recentRefreshes(auth, sales.toDataset())).thenReturn(emptyList())
+
+        val state = service.latestRefresh("user-1", "sales")
+
+        assertThat(state.status).isEqualTo(PowerBiRefreshStatus.NONE)
+        assertThat(state.refreshesLast24Hours).isEqualTo(0)
+    }
+
+    @Test
     fun `an unknown dashboard is not found`() {
         assertThatThrownBy { service.latestRefresh("user-1", "unknown") }
             .isInstanceOf(NotFoundException::class.java)
