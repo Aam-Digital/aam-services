@@ -98,6 +98,8 @@ Power BI limits the refreshes of a dataset per day, depending on the license of 
 - Power BI answers a start during a running refresh with HTTP 400 and the error code `RefreshInProgressException`;
   this is mapped to `409` as well, for two users pressing at the same time.
 - Every other rejection (e.g. the daily limit) is answered with `422` (`REFRESH_REJECTED`) and Power BI's message.
+  No access to the workspace (HTTP 401 or 403 from Power BI) is a problem of the setup and answered with `502`
+  (`REQUEST_FAILED`). The refresh log keeps the HTTP status of a rejection next to its code.
 - Power BI counts its day in the time zone of the dataset's refresh settings. The status therefore reports the
   refreshes that started since that day began (`refreshesToday`) and when the next day begins (`nextResetAt`). Power BI
   names the zone like Windows does; the names from the Americas to north and central Asia are mapped, and for any other

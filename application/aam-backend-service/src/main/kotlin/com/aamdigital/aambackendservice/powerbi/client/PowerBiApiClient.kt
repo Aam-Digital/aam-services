@@ -13,11 +13,15 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.web.client.HttpStatusCodeException
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
+import java.time.Clock
+import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 internal data class RefreshHistoryDto(
@@ -68,9 +72,18 @@ internal data class PowerBiErrorDetailDto(
 class PowerBiApiClient(
     private val powerBiClient: RestClient,
     private val authProvider: AuthProvider,
-    private val objectMapper: ObjectMapper
+    private val objectMapper: ObjectMapper,
+    private val clock: Clock = Clock.systemUTC()
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
+
+    /** Tokens by credentials; a changed secret is a new key, so it never gets a token of the old one. */
+    private val tokens = ConcurrentHashMap<AuthConfig, CachedToken>()
+
+    private class CachedToken(
+        val bearer: String,
+        val validUntil: Instant
+    )
 
     companion object {
         /** Error code Power BI sends while a refresh of the dataset is still executing. */
@@ -84,6 +97,9 @@ class PowerBiApiClient(
 
         /** How many refreshes are read to count the recent ones; Power BI keeps at most 60 by default. */
         private const val RECENT_REFRESHES = 60
+
+        /** How long a token is reused, which is much shorter than the hour or more Microsoft grants. */
+        private val TOKEN_REUSE = Duration.ofMinutes(5)
     }
 
     /**
@@ -144,6 +160,16 @@ class PowerBiApiClient(
      * The shared [AuthProvider] only wraps its own errors, so a rejected sign-in (wrong tenant, client id or secret)
      * or an unreachable sign-in service would end as an unexplained server error.
      */
+    private fun bearerFor(auth: AuthConfig): String {
+        val now = clock.instant()
+        tokens[auth]?.takeIf { now.isBefore(it.validUntil) }?.let { return it.bearer }
+
+        val bearer = "Bearer ${fetchToken(auth).token}"
+        tokens.values.removeIf { !now.isBefore(it.validUntil) }
+        tokens[auth] = CachedToken(bearer, now.plus(TOKEN_REUSE))
+        return bearer
+    }
+
     private fun fetchToken(auth: AuthConfig): TokenResponse =
         try {
             authProvider.fetchToken(auth)
@@ -211,10 +237,13 @@ class PowerBiApiClient(
         rejected: (HttpStatusCodeException) -> ExternalSystemException,
         request: (bearer: String) -> T
     ): T {
-        val token = fetchToken(auth)
+        val bearer = bearerFor(auth)
         try {
-            return request("Bearer ${token.token}")
+            return request(bearer)
         } catch (ex: HttpStatusCodeException) {
+            if (ex.statusCode.value() == HttpStatus.UNAUTHORIZED.value()) {
+                tokens.remove(auth)
+            }
             throw rejected(ex)
         } catch (ex: RestClientException) {
             throw ExternalSystemException(
@@ -267,7 +296,9 @@ class PowerBiApiClient(
                 code = PowerBiError.REFRESH_ALREADY_RUNNING
             )
         }
-        return rejection(ex, PowerBiError.REFRESH_REJECTED)
+        // no access to the workspace is a problem of the setup, unlike the daily limit
+        val noAccess = ex.statusCode.value() in listOf(HttpStatus.UNAUTHORIZED.value(), HttpStatus.FORBIDDEN.value())
+        return rejection(ex, if (noAccess) PowerBiError.REQUEST_FAILED else PowerBiError.REFRESH_REJECTED)
     }
 
     /** Reading the history failed (e.g. unknown dataset, no access): not a rejected refresh. */

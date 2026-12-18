@@ -1,6 +1,7 @@
 package com.aamdigital.aambackendservice.powerbi.di
 
 import com.aamdigital.aambackendservice.common.auth.core.AuthProvider
+import com.aamdigital.aambackendservice.common.auth.core.KeycloakAuthProvider
 import com.aamdigital.aambackendservice.common.couchdb.core.CouchDbClient
 import com.aamdigital.aambackendservice.common.crypto.core.CryptoService
 import com.aamdigital.aambackendservice.common.permission.core.PermissionCheckClient
@@ -8,6 +9,7 @@ import com.aamdigital.aambackendservice.common.rest.requestFactoryWithTimeout
 import com.aamdigital.aambackendservice.powerbi.ConditionalOnPowerBiApiEnabled
 import com.aamdigital.aambackendservice.powerbi.client.PowerBiApiClient
 import com.aamdigital.aambackendservice.powerbi.core.PowerBiCredentials
+import com.aamdigital.aambackendservice.powerbi.core.PowerBiRefreshOptions
 import com.aamdigital.aambackendservice.powerbi.core.PowerBiRefreshService
 import com.aamdigital.aambackendservice.powerbi.core.PowerBiSettingsService
 import com.aamdigital.aambackendservice.powerbi.repository.CouchDbPowerBiSettingsRepository
@@ -48,10 +50,26 @@ class PowerBiApiConfiguration {
                 requestFactoryWithTimeout(Duration.ofSeconds(configuration.responseTimeoutInSeconds.toLong()))
             ).build()
 
+    /** The sign-in at Microsoft gets the same timeout as the API, so that a hanging sign-in cannot hang a request. */
+    @Bean(name = ["powerbi-auth-provider"])
+    fun powerBiAuthProvider(
+        configuration: PowerBiApiClientConfiguration,
+        objectMapper: ObjectMapper
+    ): AuthProvider =
+        KeycloakAuthProvider(
+            httpClient =
+                RestClient
+                    .builder()
+                    .requestFactory(
+                        requestFactoryWithTimeout(Duration.ofSeconds(configuration.responseTimeoutInSeconds.toLong()))
+                    ).build(),
+            objectMapper = objectMapper
+        )
+
     @Bean
     fun powerBiApiClient(
         @Qualifier("powerbi-api-client") restClient: RestClient,
-        @Qualifier("aam-keycloak") authProvider: AuthProvider,
+        @Qualifier("powerbi-auth-provider") authProvider: AuthProvider,
         objectMapper: ObjectMapper
     ) = PowerBiApiClient(powerBiClient = restClient, authProvider = authProvider, objectMapper = objectMapper)
 
@@ -76,8 +94,11 @@ class PowerBiApiConfiguration {
         apiClient = apiClient,
         permissionCheckClient = permissionCheckClient,
         refreshLog = PowerBiRefreshLog(couchDbClient),
-        refreshWait = Duration.ofSeconds(configuration.refreshWaitInSeconds.toLong()),
-        pollInterval = Duration.ofSeconds(configuration.refreshPollIntervalInSeconds.toLong()),
-        authorityBasePath = configuration.authorityBasePath
+        options =
+            PowerBiRefreshOptions(
+                refreshWait = Duration.ofSeconds(configuration.refreshWaitInSeconds.toLong()),
+                pollInterval = Duration.ofSeconds(configuration.refreshPollIntervalInSeconds.toLong()),
+                authorityBasePath = configuration.authorityBasePath
+            )
     )
 }

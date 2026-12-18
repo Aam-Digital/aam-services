@@ -2,6 +2,7 @@ package com.aamdigital.aambackendservice.powerbi.client
 
 import com.aamdigital.aambackendservice.common.auth.core.AuthConfig
 import com.aamdigital.aambackendservice.common.auth.core.AuthProvider
+import com.aamdigital.aambackendservice.common.auth.core.KeycloakAuthProvider
 import com.aamdigital.aambackendservice.common.auth.core.TokenResponse
 import com.aamdigital.aambackendservice.common.error.ExternalSystemException
 import com.aamdigital.aambackendservice.common.rest.requestFactoryWithTimeout
@@ -19,6 +20,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.times
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.springframework.http.HttpStatus
 import org.springframework.web.client.HttpClientErrorException
@@ -139,12 +142,99 @@ class PowerBiApiClientTest {
 
     @Test
     fun `startRefresh falls back to the HTTP status when the rejection has no Power BI error body`() {
-        mockWebServer.enqueue(MockResponse().setResponseCode(403))
+        mockWebServer.enqueue(MockResponse().setResponseCode(429))
 
         val thrown = catchThrowableOfType(ExternalSystemException::class.java) { client.startRefresh(auth, dataset) }
 
         assertThat(thrown.code).isEqualTo(PowerBiError.REFRESH_REJECTED)
+        assertThat(thrown.message).contains("429")
+    }
+
+    @Test
+    fun `startRefresh without access to the workspace is REQUEST_FAILED, as that is not the daily limit`() {
+        mockWebServer.enqueue(MockResponse().setResponseCode(403))
+
+        val thrown = catchThrowableOfType(ExternalSystemException::class.java) { client.startRefresh(auth, dataset) }
+
+        assertThat(thrown.code).isEqualTo(PowerBiError.REQUEST_FAILED)
         assertThat(thrown.message).contains("403")
+    }
+
+    @Test
+    fun `the token is fetched once and reused for the next calls`() {
+        val authProvider: AuthProvider = mock()
+        whenever(authProvider.fetchToken(auth)).thenReturn(TokenResponse("access-token"))
+        val reusing = PowerBiApiClient(restClientOf(mockWebServer), authProvider, jacksonObjectMapper())
+        repeat(3) { mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("""{"value":[]}""")) }
+
+        repeat(3) { reusing.latestRefresh(auth, dataset) }
+
+        verify(authProvider, times(1)).fetchToken(auth)
+    }
+
+    @Test
+    fun `a token the API rejected is not reused`() {
+        val authProvider: AuthProvider = mock()
+        whenever(authProvider.fetchToken(auth)).thenReturn(TokenResponse("access-token"))
+        val reusing = PowerBiApiClient(restClientOf(mockWebServer), authProvider, jacksonObjectMapper())
+        mockWebServer.enqueue(MockResponse().setResponseCode(401))
+        mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("""{"value":[]}"""))
+
+        catchThrowableOfType(ExternalSystemException::class.java) { reusing.latestRefresh(auth, dataset) }
+        reusing.latestRefresh(auth, dataset)
+
+        verify(authProvider, times(2)).fetchToken(auth)
+    }
+
+    private fun restClientOf(server: MockWebServer) =
+        RestClient
+            .builder()
+            .baseUrl(server.url("/v1.0/myorg").toString())
+            .requestFactory(requestFactoryWithTimeout(Duration.ofSeconds(5)))
+            .build()
+
+    private fun clientWithRealSignIn(tokenServer: MockWebServer) =
+        PowerBiApiClient(
+            powerBiClient = restClientOf(mockWebServer),
+            authProvider = KeycloakAuthProvider(RestClient.create(), jacksonObjectMapper()),
+            objectMapper = jacksonObjectMapper()
+        ).also { mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("""{"value":[]}""")) }
+            .let { it to auth.copy(tokenEndpoint = tokenServer.url("/tenant/oauth2/v2.0/token").toString()) }
+
+    @Test
+    fun `the sign-in asks the token endpoint for the client credentials and uses the token it gets`() {
+        val tokenServer = MockWebServer().apply { start() }
+        tokenServer.enqueue(MockResponse().setResponseCode(200).setBody("""{"access_token":"issued-token"}"""))
+        val (signingIn, authAtServer) = clientWithRealSignIn(tokenServer)
+
+        signingIn.latestRefresh(authAtServer, dataset)
+
+        val tokenRequest = tokenServer.takeRequest()
+        assertThat(tokenRequest.path).isEqualTo("/tenant/oauth2/v2.0/token")
+        assertThat(tokenRequest.body.readUtf8())
+            .contains("grant_type=client_credentials")
+            .contains("client_id=client")
+            .contains("scope=")
+        assertThat(mockWebServer.takeRequest().getHeader("Authorization")).isEqualTo("Bearer issued-token")
+        tokenServer.shutdown()
+    }
+
+    @Test
+    fun `a sign-in that Microsoft rejects is SIGN_IN_FAILED`() {
+        val tokenServer = MockWebServer().apply { start() }
+        tokenServer.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody("""{"error":"invalid_client","error_description":"AADSTS7000215: Invalid client secret"}""")
+        )
+        val (signingIn, authAtServer) = clientWithRealSignIn(tokenServer)
+
+        val thrown =
+            catchThrowableOfType(ExternalSystemException::class.java) { signingIn.latestRefresh(authAtServer, dataset) }
+
+        assertThat(thrown.code).isEqualTo(PowerBiError.SIGN_IN_FAILED)
+        assertThat(thrown.cause?.message).contains("AADSTS7000215")
+        tokenServer.shutdown()
     }
 
     @Test

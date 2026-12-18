@@ -25,6 +25,7 @@ import org.mockito.kotlin.whenever
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 class PowerBiRefreshServiceTest {
@@ -38,6 +39,17 @@ class PowerBiRefreshServiceTest {
     private val permissionCheckClient = mock<PermissionCheckClient>()
     private val refreshLog = mock<PowerBiRefreshLog>()
     private val sleeps = mutableListOf<Duration>()
+    private var now = Instant.parse("2026-12-15T10:00:00Z")
+
+    /** Time only passes by sleeping, or by what a test lets a request take. */
+    private val clock =
+        object : Clock() {
+            override fun getZone(): ZoneOffset = ZoneOffset.UTC
+
+            override fun withZone(zone: ZoneId): Clock = this
+
+            override fun instant(): Instant = now
+        }
 
     private val service =
         PowerBiRefreshService(
@@ -45,10 +57,16 @@ class PowerBiRefreshServiceTest {
             apiClient = apiClient,
             permissionCheckClient = permissionCheckClient,
             refreshLog = refreshLog,
-            refreshWait = Duration.ofSeconds(6),
-            pollInterval = Duration.ofSeconds(2),
-            clock = Clock.fixed(Instant.parse("2026-12-15T10:00:00Z"), ZoneOffset.UTC),
-            sleep = { sleeps.add(it) }
+            options =
+                PowerBiRefreshOptions(
+                    refreshWait = Duration.ofSeconds(6),
+                    pollInterval = Duration.ofSeconds(2),
+                    clock = clock,
+                    sleep = {
+                        sleeps.add(it)
+                        now = now.plus(it)
+                    }
+                )
         )
 
     @BeforeEach
@@ -272,6 +290,20 @@ class PowerBiRefreshServiceTest {
         assertThat(state.status).isEqualTo(PowerBiRefreshStatus.RUNNING)
         assertThat(state.requestId).isEqualTo("req-1")
         assertThat(loggedEntry().outcome).isEqualTo("STARTED")
+    }
+
+    @Test
+    fun `the time the requests take counts towards the wait`() {
+        whenever(apiClient.startRefresh(auth, sales.toDataset())).thenReturn("req-1")
+        whenever(apiClient.findRefresh(auth, sales.toDataset(), "req-1")).thenAnswer {
+            now = now.plusSeconds(5)
+            PowerBiRefreshState(PowerBiRefreshStatus.RUNNING, requestId = "req-1")
+        }
+
+        val state = service.startRefresh("user-1", "sales")
+
+        assertThat(state.status).isEqualTo(PowerBiRefreshStatus.RUNNING)
+        assertThat(sleeps).hasSize(1)
     }
 
     @Test

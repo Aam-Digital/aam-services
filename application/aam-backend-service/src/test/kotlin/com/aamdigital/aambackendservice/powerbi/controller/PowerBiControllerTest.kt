@@ -3,6 +3,7 @@ package com.aamdigital.aambackendservice.powerbi.controller
 import com.aamdigital.aambackendservice.common.error.ExternalSystemException
 import com.aamdigital.aambackendservice.common.error.ForbiddenAccessException
 import com.aamdigital.aambackendservice.common.error.HttpErrorDto
+import com.aamdigital.aambackendservice.common.error.InvalidArgumentException
 import com.aamdigital.aambackendservice.powerbi.core.PowerBiCredentials
 import com.aamdigital.aambackendservice.powerbi.core.PowerBiDashboard
 import com.aamdigital.aambackendservice.powerbi.core.PowerBiError
@@ -85,6 +86,40 @@ class PowerBiControllerTest {
 
         assertThat(body.clientSecretConfigured).isTrue()
         assertThat(body.toString()).doesNotContain("top-secret")
+    }
+
+    @Test
+    fun `an update with invalid settings is a bad request`() {
+        whenever(settingsService.update("tenant", "client", null, emptyList()))
+            .thenAnswer { throw InvalidArgumentException(message = "bad", code = PowerBiError.INVALID_SETTINGS) }
+
+        val response =
+            adminController.updateSettings(
+                UpdatePowerBiSettingsRequestDto("tenant", "client", null, emptyList()),
+                token("admin-1")
+            )
+
+        assertThat(response.statusCode.value()).isEqualTo(400)
+    }
+
+    @Test
+    fun `an update without a new secret passes none on and answers without the secret`() {
+        val settings =
+            PowerBiSettings(
+                PowerBiCredentials("tenant", "client", "stored-secret"),
+                listOf(PowerBiDashboard("sales", "Sales", "ws-1", "ds-1"))
+            )
+        whenever(settingsService.update("tenant", "client", null, settings.dashboards)).thenReturn(settings)
+
+        val response =
+            adminController.updateSettings(
+                UpdatePowerBiSettingsRequestDto("tenant", "client", null, settings.dashboards),
+                token("admin-1")
+            )
+
+        assertThat(response.statusCode.value()).isEqualTo(200)
+        assertThat((response.body as PowerBiSettingsDto).clientSecretConfigured).isTrue()
+        assertThat(response.body.toString()).doesNotContain("stored-secret")
     }
 
     @Test

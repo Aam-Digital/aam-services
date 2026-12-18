@@ -12,29 +12,24 @@ import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshLog
 import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshLogEntry
 import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshPermissionDocuments
 import org.slf4j.LoggerFactory
+import org.springframework.web.client.HttpStatusCodeException
 import java.time.Clock
-import java.time.Duration
 import java.time.ZoneId
 
 /**
  * Lists the dashboards a user may see, and starts and reads their Power BI refreshes,
  * each checked against the user's permissions on the dashboard's `PowerBiRefresh` document.
  *
- * @param refreshWait how long [startRefresh] waits for the refresh to finish before answering "running"
- * @param pollInterval how often Power BI is asked while waiting
- * @param authorityBasePath the sign-in service of the Power BI app registration
+ * @param options how long [startRefresh] waits for a started refresh and where it signs in
  */
 class PowerBiRefreshService(
     private val settingsService: PowerBiSettingsService,
     private val apiClient: PowerBiApiClient,
     private val permissionCheckClient: PermissionCheckClient,
     private val refreshLog: PowerBiRefreshLog,
-    private val refreshWait: Duration,
-    private val pollInterval: Duration,
-    private val authorityBasePath: String = PowerBiCredentials.DEFAULT_AUTHORITY,
-    private val clock: Clock = Clock.systemUTC(),
-    private val sleep: (Duration) -> Unit = { Thread.sleep(it) }
+    private val options: PowerBiRefreshOptions
 ) {
+    private val clock = options.clock
     private val logger = LoggerFactory.getLogger(javaClass)
 
     fun listDashboards(userIdentifier: String): List<PowerBiDashboard> =
@@ -73,7 +68,7 @@ class PowerBiRefreshService(
             }
 
     /**
-     * Starts a refresh unless one is running, then waits up to [refreshWait] for it to finish.
+     * Starts a refresh unless one is running, then waits up to [PowerBiRefreshOptions.refreshWait] for it to finish.
      *
      * @return the refresh, still [PowerBiRefreshStatus.RUNNING] if it did not finish in time
      * @throws ExternalSystemException with [PowerBiError.REFRESH_ALREADY_RUNNING] if a refresh is running
@@ -115,7 +110,7 @@ class PowerBiRefreshService(
                 }
                 apiClient.startRefresh(target.auth, target.dataset)
             } catch (ex: AamException) {
-                record(dashboardKey, userIdentifier, requestedAt, outcome = ex.code.toString(), requestId = null)
+                record(dashboardKey, userIdentifier, requestedAt, outcome = outcomeOf(ex), requestId = null)
                 throw ex
             }
 
@@ -123,12 +118,17 @@ class PowerBiRefreshService(
         return requestId
     }
 
+    /** The error code, with the HTTP status Power BI answered with, so that e.g. the daily limit can be recognized. */
+    private fun outcomeOf(ex: AamException): String {
+        val status = (ex.cause as? HttpStatusCodeException)?.statusCode?.value()
+        return if (status == null) ex.code.toString() else "${ex.code} (HTTP $status)"
+    }
+
     private fun awaitResult(fetch: () -> PowerBiRefreshState?): PowerBiRefreshState? {
-        var waited = Duration.ZERO
+        val deadline = clock.instant().plus(options.refreshWait)
         var latest = fetch()
-        while (latest?.status.isStillRunning() && waited < refreshWait) {
-            sleep(pollInterval)
-            waited += pollInterval
+        while (latest?.status.isStillRunning() && clock.instant() < deadline) {
+            options.sleep(options.pollInterval)
             latest = fetch() ?: latest
         }
         return latest
@@ -177,7 +177,7 @@ class PowerBiRefreshService(
                 message = "Power BI credentials are not configured.",
                 code = PowerBiError.NOT_CONFIGURED
             )
-        return ResolvedDashboard(credentials.toAuthConfig(authorityBasePath), dashboard.toDataset())
+        return ResolvedDashboard(credentials.toAuthConfig(options.authorityBasePath), dashboard.toDataset())
     }
 
     private fun isAllowed(

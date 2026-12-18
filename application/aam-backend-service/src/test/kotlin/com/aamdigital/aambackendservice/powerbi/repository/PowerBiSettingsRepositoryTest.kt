@@ -55,6 +55,28 @@ class PowerBiSettingsRepositoryTest {
     }
 
     @Test
+    fun `a secret that cannot be decrypted counts as not configured, so it can be entered again`() {
+        repository.save(PowerBiSettings(PowerBiCredentials("tenant", "client", "top-secret"), listOf(sales)))
+        val body = argumentCaptor<Any>()
+        verify(couchDbClient).putDatabaseDocument(any(), any(), body.capture())
+        whenever(
+            couchDbClient.getDatabaseDocument(
+                database = eq(BACKEND_STATE_DATABASE),
+                documentId = eq(CouchDbPowerBiSettingsRepository.DOCUMENT_ID),
+                queryParams = any(),
+                kClass = eq(PowerBiSettingsDocument::class)
+            )
+        ).thenReturn(body.firstValue as PowerBiSettingsDocument)
+        val otherKey =
+            CouchDbPowerBiSettingsRepository(couchDbClient, CryptoService(CryptoConfig(secret = "other-key")))
+
+        val read = otherKey.find()
+
+        assertThat(read?.credentials).isNull()
+        assertThat(read?.dashboards).containsExactly(sales)
+    }
+
+    @Test
     fun `returns null when no settings were saved yet`() {
         whenever(
             couchDbClient.getDatabaseDocument(
