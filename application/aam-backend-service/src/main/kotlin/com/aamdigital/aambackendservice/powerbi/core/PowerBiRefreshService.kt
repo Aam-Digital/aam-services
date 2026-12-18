@@ -13,7 +13,6 @@ import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshLogEntr
 import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshPermissionDocuments
 import org.slf4j.LoggerFactory
 import org.springframework.web.client.HttpStatusCodeException
-import java.time.Clock
 import java.time.ZoneId
 
 /**
