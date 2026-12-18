@@ -2,8 +2,9 @@ openapi: 3.0.3
 info:
   title: Aam Digital - Power BI API
   description: |-
-    Lets users of the Aam Digital app start a refresh of a Power BI dataset (dashboard) and read its status,
-    and lets administrators configure the Power BI service principal and the dashboards.
+    Lets users of the Aam Digital app start a refresh of a Power BI dataset (dashboard) and read its status.
+    The Power BI service principal and the dashboards are configured by administrators through the
+    [admin API](admin-api-v1.yaml) (`/v1/admin/powerbi/settings`).
 
     Only available if the module is enabled (`powerbi` in `/actuator/features`).
 
@@ -12,11 +13,11 @@ info:
     start a refresh.
   version: 1.0.0
 servers:
-  - url: /v1
+  - url: /v1/powerbi
 security:
   - appUser: [ ]
 paths:
-  /powerbi/dashboard:
+  /dashboard:
     get:
       summary: The dashboards the user may see
       tags:
@@ -40,7 +41,7 @@ paths:
         502:
           $ref: '#/components/responses/PowerBiError'
 
-  /powerbi/dashboard/{dashboardKey}/refresh:
+  /dashboard/{dashboardKey}/refresh:
     parameters:
       - $ref: '#/components/parameters/dashboardKey'
     get:
@@ -102,52 +103,6 @@ paths:
         502:
           $ref: '#/components/responses/PowerBiError'
 
-  /admin/powerbi/settings:
-    get:
-      summary: The Power BI settings, without the client secret
-      description: Only for users with the `account_manager` and `admin_app` roles.
-      tags:
-        - admin
-      responses:
-        200:
-          description: The settings; all empty if none were saved yet
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Settings'
-        401:
-          $ref: '#/components/responses/Unauthorized'
-        403:
-          $ref: '#/components/responses/Forbidden'
-    put:
-      summary: Replace the Power BI settings
-      description: |-
-        Only for users with the `account_manager` and `admin_app` roles.
-        Also writes the `PowerBiRefresh:<key>` document of each dashboard and deletes those of removed dashboards.
-      tags:
-        - admin
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateSettings'
-      responses:
-        200:
-          description: The saved settings, without the client secret
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Settings'
-        400:
-          $ref: '#/components/responses/BadRequest'
-        401:
-          $ref: '#/components/responses/Unauthorized'
-        403:
-          $ref: '#/components/responses/Forbidden'
-        502:
-          $ref: '#/components/responses/PowerBiError'
-
 components:
   securitySchemes:
     appUser:
@@ -172,6 +127,10 @@ components:
             $ref: '#/components/schemas/Error'
     Unauthorized:
       description: No valid access token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     Forbidden:
       description: Missing permission (`ACCESS_DENIED`), or not a user of the app
       content:
@@ -230,61 +189,6 @@ components:
           description: >
             When the next day begins in that time zone, so when the count of refreshesToday starts again. Set
             together with refreshesToday.
-    DashboardSettings:
-      type: object
-      required: [ key, name, workspaceId, datasetId ]
-      properties:
-        key:
-          type: string
-          pattern: '^[a-z0-9][a-z0-9-]{0,49}$'
-        name:
-          type: string
-          minLength: 1
-          maxLength: 100
-        workspaceId:
-          type: string
-          pattern: '^[A-Za-z0-9-]{1,64}$'
-        datasetId:
-          type: string
-          pattern: '^[A-Za-z0-9-]{1,64}$'
-    Settings:
-      type: object
-      required: [ clientSecretConfigured, dashboards ]
-      properties:
-        tenantId:
-          type: string
-          pattern: '^[A-Za-z0-9-]{1,64}$'
-          nullable: true
-        clientId:
-          type: string
-          pattern: '^[A-Za-z0-9-]{1,64}$'
-          nullable: true
-        clientSecretConfigured:
-          type: boolean
-        dashboards:
-          type: array
-          maxItems: 100
-          items:
-            $ref: '#/components/schemas/DashboardSettings'
-    UpdateSettings:
-      type: object
-      required: [ tenantId, clientId, dashboards ]
-      properties:
-        tenantId:
-          type: string
-          pattern: '^[A-Za-z0-9-]{1,64}$'
-        clientId:
-          type: string
-          pattern: '^[A-Za-z0-9-]{1,64}$'
-        clientSecret:
-          type: string
-          description: A new secret; leave it out or blank to keep the stored one (required the first time)
-        dashboards:
-          type: array
-          maxItems: 100
-          description: All dashboards; the ones left out are deleted, so an empty list removes all of them
-          items:
-            $ref: '#/components/schemas/DashboardSettings'
     Error:
       type: object
       properties:

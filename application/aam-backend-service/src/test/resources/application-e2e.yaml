@@ -94,6 +94,15 @@ features:
   # so the Keycloak admin client (see `keycloak` below) never creates users.
   third-party-authentication:
     enabled: true
+  powerbi-api:
+    enabled: true
+
+# Power BI and Microsoft's sign-in are played by PowerBiMockServer; waiting for a refresh is kept short
+powerbi-api-client-configuration:
+  base-path: http://localhost:9006/v1.0/myorg
+  authority-base-path: http://localhost:9006
+  refresh-wait-in-seconds: 1
+  refresh-poll-interval-in-seconds: 1
 
 notification:
   email:

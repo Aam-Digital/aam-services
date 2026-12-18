@@ -12,7 +12,7 @@ The credentials never reach the browser.
 
 ## Specification
 
-[powerbi-api-v1.yaml](../api-specs/powerbi-api-v1.yaml)
+[powerbi-api-v1.yaml](../api-specs/powerbi-api-v1.yaml) (the settings endpoint is part of the [admin API](../api-specs/admin-api-v1.yaml))
 
 - `GET /v1/powerbi/dashboard`: the dashboards the user may see
 - `POST /v1/powerbi/dashboard/{key}/refresh`: start a refresh, wait up to 30 seconds for it to finish

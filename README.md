@@ -184,7 +184,7 @@ checked against the owning module's spec; at the end of the run, each strict
 module is checked for **coverage** (every documented operation is exercised) and
 **inventory** (every controller endpoint is documented).
 
-Strictness is per module via a system property (default: `reporting,export,notification`) —
+Strictness is per module via a system property (default: `reporting,export,notification,admin,powerbi`) —
 unlisted modules run in report-only mode (mismatches are logged, the build stays
 green). Override the default to widen, narrow, or disable enforcement:
 
