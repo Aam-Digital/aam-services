@@ -13,6 +13,7 @@ import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshPermiss
 import org.slf4j.LoggerFactory
 import java.time.Clock
 import java.time.Duration
+import java.time.ZoneId
 
 /**
  * Lists the dashboards a user may see, and starts and reads their Power BI refreshes,
@@ -42,13 +43,33 @@ class PowerBiRefreshService(
             .orEmpty()
             .filter { isAllowed(userIdentifier, it, Action.READ) }
 
+    /**
+     * The latest refresh of the dashboard's dataset, with the number of refreshes started today in the time zone of
+     * the dataset's refresh settings (the day Power BI counts its daily limit in) and when that day ends.
+     */
     fun latestRefresh(
         userIdentifier: String,
         dashboardKey: String
     ): PowerBiRefreshState {
         val target = resolve(userIdentifier, dashboardKey, Action.READ)
-        return apiClient.latestRefresh(target.auth, target.dataset)
+        val recent = apiClient.recentRefreshes(target.auth, target.dataset)
+        val latest = recent.refreshes.firstOrNull() ?: PowerBiRefreshState(PowerBiRefreshStatus.NONE)
+        val zone = recent.timeZoneId?.let { zoneOf(it) } ?: return latest
+
+        val today = clock.instant().atZone(zone).toLocalDate()
+        val dayStart = today.atStartOfDay(zone).toInstant()
+        return latest.copy(
+            refreshesToday = recent.refreshes.count { it.startTime?.isBefore(dayStart) == false },
+            nextResetAt = today.plusDays(1).atStartOfDay(zone).toInstant()
+        )
     }
+
+    private fun zoneOf(timeZoneId: String): ZoneId? =
+        WindowsTimeZones.toZoneId(timeZoneId)
+            ?: run {
+                logger.warn("Unknown time zone '{}' in the Power BI refresh settings", timeZoneId)
+                null
+            }
 
     /**
      * Starts a refresh unless one is running, then waits up to [refreshWait] for it to finish.

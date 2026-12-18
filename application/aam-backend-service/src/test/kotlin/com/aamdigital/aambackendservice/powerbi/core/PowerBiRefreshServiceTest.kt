@@ -5,6 +5,7 @@ import com.aamdigital.aambackendservice.common.error.ForbiddenAccessException
 import com.aamdigital.aambackendservice.common.error.NotFoundException
 import com.aamdigital.aambackendservice.common.permission.core.PermissionCheckClient
 import com.aamdigital.aambackendservice.powerbi.client.PowerBiApiClient
+import com.aamdigital.aambackendservice.powerbi.client.RecentRefreshes
 import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshLog
 import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshLogEntry
 import org.assertj.core.api.Assertions.assertThat
@@ -93,6 +94,105 @@ class PowerBiRefreshServiceTest {
         assertThatThrownBy { service.startRefresh("user-1", "stock") }
             .isInstanceOf(ForbiddenAccessException::class.java)
         verify(apiClient, never()).startRefresh(any(), any())
+    }
+
+    @Test
+    fun `the status counts the refreshes since the day began in the time zone of the schedule`() {
+        val now = Instant.parse("2026-12-15T10:00:00Z")
+        whenever(apiClient.recentRefreshes(auth, sales.toDataset())).thenReturn(
+            RecentRefreshes(
+                listOf(
+                    PowerBiRefreshState(PowerBiRefreshStatus.COMPLETED, startTime = now.minusSeconds(60)),
+                    PowerBiRefreshState(PowerBiRefreshStatus.FAILED, startTime = now.minus(Duration.ofHours(9))),
+                    PowerBiRefreshState(PowerBiRefreshStatus.COMPLETED, startTime = now.minus(Duration.ofHours(11)))
+                ),
+                timeZoneId = "UTC"
+            )
+        )
+
+        val state = service.latestRefresh("user-1", "sales")
+
+        assertThat(state.status).isEqualTo(PowerBiRefreshStatus.COMPLETED)
+        assertThat(state.refreshesToday).isEqualTo(2)
+        assertThat(state.nextResetAt).isEqualTo(Instant.parse("2026-12-16T00:00:00Z"))
+    }
+
+    @Test
+    fun `the day of another time zone begins at its own midnight`() {
+        // 10:00 UTC is 15:30 in Kolkata, where the day began at 18:30 UTC the day before
+        whenever(apiClient.recentRefreshes(auth, sales.toDataset())).thenReturn(
+            RecentRefreshes(
+                listOf(
+                    PowerBiRefreshState(
+                        PowerBiRefreshStatus.COMPLETED,
+                        startTime = Instant.parse("2026-12-14T19:00:00Z")
+                    ),
+                    PowerBiRefreshState(
+                        PowerBiRefreshStatus.COMPLETED,
+                        startTime = Instant.parse("2026-12-14T18:00:00Z")
+                    )
+                ),
+                timeZoneId = "Asia/Kolkata"
+            )
+        )
+
+        val state = service.latestRefresh("user-1", "sales")
+
+        assertThat(state.refreshesToday).isEqualTo(1)
+        assertThat(state.nextResetAt).isEqualTo(Instant.parse("2026-12-15T18:30:00Z"))
+    }
+
+    @Test
+    fun `a Windows time zone name from Power BI is understood`() {
+        // 10:00 UTC is 07:00 in Santiago (UTC-3 in December), where the day began at 03:00 UTC
+        whenever(apiClient.recentRefreshes(auth, sales.toDataset())).thenReturn(
+            RecentRefreshes(
+                listOf(
+                    PowerBiRefreshState(
+                        PowerBiRefreshStatus.COMPLETED,
+                        startTime = Instant.parse("2026-12-15T03:30:00Z")
+                    ),
+                    PowerBiRefreshState(
+                        PowerBiRefreshStatus.COMPLETED,
+                        startTime = Instant.parse("2026-12-15T02:30:00Z")
+                    )
+                ),
+                timeZoneId = "Pacific SA Standard Time"
+            )
+        )
+
+        val state = service.latestRefresh("user-1", "sales")
+
+        assertThat(state.refreshesToday).isEqualTo(1)
+        assertThat(state.nextResetAt).isEqualTo(Instant.parse("2026-12-16T03:00:00Z"))
+    }
+
+    @Test
+    fun `the count is left out if the time zone is missing or not known`() {
+        val refreshes =
+            listOf(
+                PowerBiRefreshState(PowerBiRefreshStatus.COMPLETED, startTime = Instant.parse("2026-12-15T09:00:00Z"))
+            )
+        whenever(apiClient.recentRefreshes(auth, sales.toDataset()))
+            .thenReturn(RecentRefreshes(refreshes, timeZoneId = null))
+        assertThat(service.latestRefresh("user-1", "sales").refreshesToday).isNull()
+
+        whenever(apiClient.recentRefreshes(auth, sales.toDataset()))
+            .thenReturn(RecentRefreshes(refreshes, timeZoneId = "Tokyo Standard Time"))
+        val state = service.latestRefresh("user-1", "sales")
+        assertThat(state.refreshesToday).isNull()
+        assertThat(state.nextResetAt).isNull()
+    }
+
+    @Test
+    fun `the status of a dataset without refreshes is none, used zero times`() {
+        whenever(apiClient.recentRefreshes(auth, sales.toDataset()))
+            .thenReturn(RecentRefreshes(emptyList(), timeZoneId = "UTC"))
+
+        val state = service.latestRefresh("user-1", "sales")
+
+        assertThat(state.status).isEqualTo(PowerBiRefreshStatus.NONE)
+        assertThat(state.refreshesToday).isEqualTo(0)
     }
 
     @Test

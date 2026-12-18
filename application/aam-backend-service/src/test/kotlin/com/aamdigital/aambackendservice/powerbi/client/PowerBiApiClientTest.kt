@@ -189,6 +189,41 @@ class PowerBiApiClientTest {
     }
 
     @Test
+    fun `recentRefreshes reads the recent history, newest first, and the time zone of the schedule`() {
+        mockWebServer.enqueue(
+            MockResponse().setBody(
+                """{"value":[{"status":"Completed","refreshType":"ViaApi","startTime":"2026-12-16T07:13:24.707Z"},{"status":"Failed","startTime":"2026-12-16T06:58:37.460Z"}]}"""
+            )
+        )
+        mockWebServer.enqueue(
+            MockResponse().setBody("""{"days":["Monday"],"times":["05:00"],"localTimeZoneId":"UTC"}""")
+        )
+
+        val recent = client.recentRefreshes(auth, dataset)
+
+        assertThat(recent.refreshes.map { it.status })
+            .containsExactly(PowerBiRefreshStatus.COMPLETED, PowerBiRefreshStatus.FAILED)
+        assertThat(recent.timeZoneId).isEqualTo("UTC")
+        assertThat(mockWebServer.takeRequest().path)
+            .isEqualTo("/v1.0/myorg/groups/ws-1/datasets/ds-1/refreshes?\$top=60")
+        assertThat(mockWebServer.takeRequest().path)
+            .isEqualTo("/v1.0/myorg/groups/ws-1/datasets/ds-1/refreshSchedule")
+    }
+
+    @Test
+    fun `recentRefreshes still returns the refreshes if the schedule cannot be read`() {
+        mockWebServer.enqueue(
+            MockResponse().setBody("""{"value":[{"status":"Completed","startTime":"2026-12-16T07:13:24.707Z"}]}""")
+        )
+        mockWebServer.enqueue(MockResponse().setResponseCode(404))
+
+        val recent = client.recentRefreshes(auth, dataset)
+
+        assertThat(recent.refreshes).hasSize(1)
+        assertThat(recent.timeZoneId).isNull()
+    }
+
+    @Test
     fun `latestRefresh has no end time while the refresh is running`() {
         mockWebServer.enqueue(
             MockResponse().setBody("""{"value":[{"status":"Unknown","startTime":"2026-12-14T14:49:31.213Z"}]}""")

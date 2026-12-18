@@ -16,7 +16,7 @@ The credentials never reach the browser.
 
 - `GET /v1/powerbi/dashboard`: the dashboards the user may see
 - `POST /v1/powerbi/dashboard/{key}/refresh`: start a refresh, wait up to 30 seconds for it to finish
-- `GET /v1/powerbi/dashboard/{key}/refresh`: the latest refresh
+- `GET /v1/powerbi/dashboard/{key}/refresh`: the latest refresh, with how many refreshes started today and when the next day begins (read from Power BI's refresh history and refresh schedule, which do not use up a refresh)
 - `GET|PUT /v1/admin/powerbi/settings`: service principal and up to 100 dashboards (admins only)
 
 ### Check if feature is enabled
@@ -98,6 +98,10 @@ Power BI limits the refreshes of a dataset per day, depending on the license of 
 - Power BI answers a start during a running refresh with HTTP 400 and the error code `RefreshInProgressException`;
   this is mapped to `409` as well, for two users pressing at the same time.
 - Every other rejection (e.g. the daily limit) is answered with `422` (`REFRESH_REJECTED`) and Power BI's message.
+- Power BI counts its day in the time zone of the dataset's refresh settings. The status therefore reports the
+  refreshes that started since that day began (`refreshesToday`) and when the next day begins (`nextResetAt`). Power BI
+  names the zone like Windows does; the names from the Americas to north and central Asia are mapped, and for any other
+  name the two values are left out. The limit itself is not known to the API, so the number left is not reported.
 
 ## Refresh log
 
