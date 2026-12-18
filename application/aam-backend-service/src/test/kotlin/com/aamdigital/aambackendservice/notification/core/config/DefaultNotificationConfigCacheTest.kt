@@ -273,6 +273,117 @@ class DefaultNotificationConfigCacheTest {
     }
 
     @Test
+    fun `should skip only the rule without an entity type or change types, as the frontend allows saving one`() {
+        // given
+        val configDoc =
+            objectMapper
+                .readTree(
+                    """
+                    {
+                        "_id": "NotificationConfig:user-1",
+                        "_rev": "1-abc",
+                        "notificationRules": [
+                            {
+                                "label": "Rule without entity type",
+                                "notificationType": "entity_change",
+                                "changeType": ["created"],
+                                "conditions": {},
+                                "enabled": true
+                            },
+                            {
+                                "label": "Rule without change types",
+                                "notificationType": "entity_change",
+                                "entityType": "Child",
+                                "conditions": {},
+                                "enabled": true
+                            },
+                            {
+                                "label": "Complete rule",
+                                "notificationType": "entity_change",
+                                "entityType": "Child",
+                                "changeType": ["created"],
+                                "conditions": {},
+                                "enabled": true
+                            }
+                        ]
+                    }
+                    """.trimIndent()
+                ).deepCopy<ObjectNode>()
+
+        whenever(
+            couchDbClient.getDatabaseDocumentsByPrefix(
+                database = eq("app"),
+                prefix = eq("NotificationConfig"),
+                kClass = eq(ObjectNode::class)
+            )
+        ).thenReturn(listOf(configDoc))
+
+        // when
+        val entries = cache.findAll()
+
+        // then
+        assertThat(entries).hasSize(1)
+        assertThat(entries.first().rules.map { it.label }).containsExactly("Complete rule")
+    }
+
+    @Test
+    fun `should refresh a config whose rule has no entity type`() {
+        // given the cache has already been loaded, with no configs yet
+        cache.findAll()
+        whenever(
+            couchDbClient.getDatabaseDocument(
+                database = eq("app"),
+                documentId = eq("NotificationConfig:user-1"),
+                queryParams = any(),
+                kClass = eq(NotificationConfigDto::class)
+            )
+        ).thenReturn(
+            objectMapper.readValue(
+                """
+                {
+                    "_id": "NotificationConfig:user-1",
+                    "_rev": "2-abc",
+                    "notificationRules": [
+                        {
+                            "label": "Rule without entity type",
+                            "notificationType": "entity_change",
+                            "conditions": {},
+                            "enabled": true
+                        },
+                        {
+                            "label": "Complete rule",
+                            "notificationType": "entity_change",
+                            "entityType": "Child",
+                            "changeType": ["created"],
+                            "conditions": {},
+                            "enabled": true
+                        }
+                    ],
+                    "channels": null
+                }
+                """.trimIndent(),
+                NotificationConfigDto::class.java
+            )
+        )
+
+        // when
+        cache.refreshConfig(
+            database = "app",
+            notificationConfigId = "NotificationConfig:user-1",
+            deleted = false
+        )
+
+        // then
+        assertThat(
+            cache
+                .findAll()
+                .single()
+                .rules
+                .map { it.label }
+        ).containsExactly("Complete rule")
+    }
+
+    @Test
     fun `should derive the same rule identifier for the same conditions in a different key order`() {
         // given
         fun configWithConditions(conditions: String): ObjectNode =

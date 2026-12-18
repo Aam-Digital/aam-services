@@ -166,6 +166,17 @@ class DefaultNotificationConfigCache(
             .withIndex()
             .filter { (_, rule) -> rule.enabled }
             .flatMap { (ruleIndex, rule) ->
+                val entityType = rule.entityType
+                if (entityType.isNullOrBlank()) {
+                    // the frontend allows saving a rule before its entity type is picked: skip only this rule
+                    logger.warn(
+                        "Skipping notification rule without an entity type: notificationConfigId={}, ruleIndex={}",
+                        notificationConfig.id,
+                        ruleIndex
+                    )
+                    return@flatMap emptyList()
+                }
+
                 val conditions =
                     try {
                         // the rule identifier is derived from the resolved conditions, so it is the same
@@ -192,13 +203,13 @@ class DefaultNotificationConfigCache(
                         return@flatMap emptyList()
                     }
 
-                rule.changeType.map { changeType ->
+                rule.changeType.orEmpty().map { changeType ->
                     val externalIdentifierInput =
                         ExternalIdentifierInput(
                             notificationConfigId = notificationConfig.id,
                             ruleIndex = ruleIndex,
                             label = rule.label.orEmpty(),
-                            entityType = rule.entityType,
+                            entityType = entityType,
                             changeType = changeType,
                             conditions = conditions
                         )
@@ -207,7 +218,7 @@ class DefaultNotificationConfigCache(
                         label = rule.label.orEmpty(),
                         externalIdentifier = buildExternalIdentifier(externalIdentifierInput),
                         notificationType = rule.notificationType,
-                        entityType = rule.entityType,
+                        entityType = entityType,
                         changeType = changeType,
                         conditions = conditions,
                         enabled = rule.enabled
