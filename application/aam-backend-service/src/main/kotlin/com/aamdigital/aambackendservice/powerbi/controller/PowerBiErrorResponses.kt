@@ -21,7 +21,7 @@ private val EXTERNAL_PROBLEMS =
  * Failures are logged with their cause: as a warning if Power BI or the instance's configuration is at fault
  * (e.g. an expired client secret), as an error for anything else that is answered with a server error.
  */
-internal fun AamException.toResponse(): ResponseEntity<Any> {
+internal fun AamException.toPowerBiResponse(): ResponseEntity<Any> {
     val status: HttpStatusCode =
         when (code) {
             PowerBiError.REFRESH_ALREADY_RUNNING -> HttpStatus.CONFLICT

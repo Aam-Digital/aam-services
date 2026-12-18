@@ -62,7 +62,7 @@ class PowerBiController(
         return try {
             ResponseEntity.ok(action(user))
         } catch (ex: AamException) {
-            ex.toResponse()
+            ex.toPowerBiResponse()
         }
     }
 }

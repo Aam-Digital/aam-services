@@ -1,7 +1,7 @@
 package com.aamdigital.aambackendservice.powerbi.controller
 
-import com.aamdigital.aambackendservice.admin.RequiresAdminAccess
 import com.aamdigital.aambackendservice.common.error.AamException
+import com.aamdigital.aambackendservice.common.security.RequiresAdminAccess
 import com.aamdigital.aambackendservice.common.security.tokenSubject
 import com.aamdigital.aambackendservice.powerbi.ConditionalOnPowerBiApiEnabled
 import com.aamdigital.aambackendservice.powerbi.core.PowerBiSettingsService
@@ -51,6 +51,6 @@ class PowerBiAdminController(
             )
             ResponseEntity.ok(settings.toDto())
         } catch (ex: AamException) {
-            ex.toResponse()
+            ex.toPowerBiResponse()
         }
 }
