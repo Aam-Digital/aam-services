@@ -11,6 +11,7 @@ import com.aamdigital.aambackendservice.powerbi.core.PowerBiRefreshState
 import com.aamdigital.aambackendservice.powerbi.core.PowerBiRefreshStatus
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.databind.ObjectMapper
+import org.slf4j.LoggerFactory
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.web.client.HttpStatusCodeException
@@ -29,6 +30,22 @@ internal data class RefreshEntryDto(
     val status: String? = null,
     val startTime: String? = null,
     val endTime: String? = null
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+internal data class RefreshScheduleDto(
+    val localTimeZoneId: String? = null
+)
+
+/**
+ * The recent refreshes of a dataset, newest first.
+ *
+ * @property timeZoneId the time zone of the dataset's refresh settings, in which Power BI counts its day;
+ * null if Power BI did not tell
+ */
+data class RecentRefreshes(
+    val refreshes: List<PowerBiRefreshState>,
+    val timeZoneId: String?
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -53,6 +70,8 @@ class PowerBiApiClient(
     private val authProvider: AuthProvider,
     private val objectMapper: ObjectMapper
 ) {
+    private val logger = LoggerFactory.getLogger(javaClass)
+
     companion object {
         /** Error code Power BI sends while a refresh of the dataset is still executing. */
         const val REFRESH_IN_PROGRESS_CODE = "RefreshInProgressException"
@@ -99,11 +118,20 @@ class PowerBiApiClient(
     ): PowerBiRefreshState =
         fetchHistory(auth, dataset, top = 1).firstOrNull() ?: PowerBiRefreshState(PowerBiRefreshStatus.NONE)
 
-    /** The most recent refreshes of the dataset, newest first. */
+    /**
+     * The most recent refreshes of the dataset, newest first, and the time zone Power BI counts its days in.
+     * The time zone is optional: if the schedule cannot be read, the refreshes are still returned.
+     */
     fun recentRefreshes(
         auth: AuthConfig,
         dataset: PowerBiDataset
-    ): List<PowerBiRefreshState> = fetchHistory(auth, dataset, top = RECENT_REFRESHES)
+    ): RecentRefreshes =
+        call(auth, ::requestFailed) { bearer ->
+            RecentRefreshes(
+                refreshes = parseHistory(getHistory(bearer, dataset, RECENT_REFRESHES)),
+                timeZoneId = readTimeZoneId(bearer, dataset)
+            )
+        }
 
     /** The refresh with Power BI's [requestId], or null if it is not in the recent history (yet). */
     fun findRefresh(
@@ -138,19 +166,41 @@ class PowerBiApiClient(
         dataset: PowerBiDataset,
         top: Int
     ): List<PowerBiRefreshState> {
-        val raw =
-            call(auth, ::requestFailed) { bearer ->
-                powerBiClient
-                    .get()
-                    .uri("${refreshesPath(dataset)}?\$top=$top")
-                    .header(HttpHeaders.AUTHORIZATION, bearer)
-                    .accept(MediaType.APPLICATION_JSON)
-                    .retrieve()
-                    .body(String::class.java)
-            }
-
+        val raw = call(auth, ::requestFailed) { bearer -> getHistory(bearer, dataset, top) }
         return parseHistory(raw)
     }
+
+    private fun getHistory(
+        bearer: String,
+        dataset: PowerBiDataset,
+        top: Int
+    ): String? =
+        powerBiClient
+            .get()
+            .uri("${refreshesPath(dataset)}?\$top=$top")
+            .header(HttpHeaders.AUTHORIZATION, bearer)
+            .accept(MediaType.APPLICATION_JSON)
+            .retrieve()
+            .body(String::class.java)
+
+    /** Not essential for the status, so anything that goes wrong reading it only leaves the zone unknown. */
+    private fun readTimeZoneId(
+        bearer: String,
+        dataset: PowerBiDataset
+    ): String? =
+        try {
+            powerBiClient
+                .get()
+                .uri("${datasetPath(dataset)}/refreshSchedule")
+                .header(HttpHeaders.AUTHORIZATION, bearer)
+                .accept(MediaType.APPLICATION_JSON)
+                .retrieve()
+                .body(String::class.java)
+                ?.let { objectMapper.readValue(it, RefreshScheduleDto::class.java).localTimeZoneId }
+        } catch (ex: Exception) {
+            logger.warn("Could not read the refresh schedule of Power BI dataset {}", dataset.datasetId, ex)
+            null
+        }
 
     /**
      * Signs in, then runs [request] with the bearer header. A rejection by Power BI is turned into
@@ -205,8 +255,9 @@ class PowerBiApiClient(
             else -> PowerBiRefreshStatus.FAILED
         }
 
-    private fun refreshesPath(dataset: PowerBiDataset) =
-        "/groups/${dataset.workspaceId}/datasets/${dataset.datasetId}/refreshes"
+    private fun datasetPath(dataset: PowerBiDataset) = "/groups/${dataset.workspaceId}/datasets/${dataset.datasetId}"
+
+    private fun refreshesPath(dataset: PowerBiDataset) = "${datasetPath(dataset)}/refreshes"
 
     private fun mapRejection(ex: HttpStatusCodeException): ExternalSystemException {
         if (errorDetail(ex)?.code == REFRESH_IN_PROGRESS_CODE) {

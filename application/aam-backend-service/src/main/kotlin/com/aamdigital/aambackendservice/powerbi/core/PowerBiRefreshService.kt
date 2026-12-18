@@ -12,7 +12,10 @@ import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshLogEntr
 import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshPermissionDocuments
 import org.slf4j.LoggerFactory
 import java.time.Clock
+import java.time.DateTimeException
 import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Lists the dashboards a user may see, and starts and reads their Power BI refreshes,
@@ -35,10 +38,6 @@ class PowerBiRefreshService(
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
-    private companion object {
-        val USAGE_WINDOW: Duration = Duration.ofHours(24)
-    }
-
     fun listDashboards(userIdentifier: String): List<PowerBiDashboard> =
         settingsService
             .find()
@@ -46,16 +45,38 @@ class PowerBiRefreshService(
             .orEmpty()
             .filter { isAllowed(userIdentifier, it, Action.READ) }
 
-    /** The latest refresh of the dashboard's dataset, with the number of refreshes started in the last 24 hours. */
+    /** The latest refresh of the dashboard's dataset, with the number of refreshes started today. */
     fun latestRefresh(
         userIdentifier: String,
         dashboardKey: String
     ): PowerBiRefreshState {
         val target = resolve(userIdentifier, dashboardKey, Action.READ)
         val recent = apiClient.recentRefreshes(target.auth, target.dataset)
-        val since = clock.instant().minus(USAGE_WINDOW)
-        return (recent.firstOrNull() ?: PowerBiRefreshState(PowerBiRefreshStatus.NONE))
-            .copy(refreshesLast24Hours = recent.count { it.startTime?.isBefore(since) == false })
+        val dayStart = startOfToday(recent.timeZoneId)
+        return (recent.refreshes.firstOrNull() ?: PowerBiRefreshState(PowerBiRefreshStatus.NONE))
+            .copy(
+                refreshesToday =
+                    dayStart?.let { start -> recent.refreshes.count { it.startTime?.isBefore(start) == false } }
+            )
+    }
+
+    /** When the current day began in [timeZoneId], or null if Power BI sent no zone or one that is not known here. */
+    private fun startOfToday(timeZoneId: String?): Instant? {
+        val zone =
+            timeZoneId?.let {
+                try {
+                    ZoneId.of(it)
+                } catch (ex: DateTimeException) {
+                    logger.warn("Unknown time zone '{}' in the Power BI refresh settings", it, ex)
+                    null
+                }
+            } ?: return null
+        return clock
+            .instant()
+            .atZone(zone)
+            .toLocalDate()
+            .atStartOfDay(zone)
+            .toInstant()
     }
 
     /**
