@@ -51,30 +51,37 @@ class PowerBiControllerTest {
         code: PowerBiError,
         status: Int
     ) {
+        // Given
         whenever(refreshService.startRefresh("user-1", "sales"))
             .thenAnswer { throw ExternalSystemException(message = "Power BI says no", code = code) }
 
+        // When
         val response = controller.startRefresh("sales", token("user-1"))
 
+        // Then
         assertThat(response.statusCode.value()).isEqualTo(status)
         assertThat((response.body as HttpErrorDto).errorCode).isEqualTo(code.name)
     }
 
     @Test
     fun `a missing permission is forbidden`() {
+        // Given
         whenever(refreshService.latestRefresh("user-1", "sales"))
             .thenAnswer { throw ForbiddenAccessException(message = "no", code = PowerBiError.ACCESS_DENIED) }
 
+        // When / Then
         assertThat(controller.fetchLatestRefresh("sales", token("user-1")).statusCode.value()).isEqualTo(403)
     }
 
     @Test
     fun `a token without subject is rejected`() {
+        // When / Then
         assertThat(controller.fetchDashboards(token(null)).statusCode.value()).isEqualTo(400)
     }
 
     @Test
     fun `the admin settings never contain the client secret`() {
+        // Given
         whenever(settingsService.find()).thenReturn(
             PowerBiSettings(
                 PowerBiCredentials("tenant", "client", "top-secret"),
@@ -82,28 +89,34 @@ class PowerBiControllerTest {
             )
         )
 
+        // When
         val body = adminController.fetchSettings().body as PowerBiSettingsDto
 
+        // Then
         assertThat(body.clientSecretConfigured).isTrue()
         assertThat(body.toString()).doesNotContain("top-secret")
     }
 
     @Test
     fun `an update with invalid settings is a bad request`() {
+        // Given
         whenever(settingsService.update("tenant", "client", null, emptyList()))
             .thenAnswer { throw InvalidArgumentException(message = "bad", code = PowerBiError.INVALID_SETTINGS) }
 
+        // When
         val response =
             adminController.updateSettings(
                 UpdatePowerBiSettingsRequestDto("tenant", "client", null, emptyList()),
                 token("admin-1")
             )
 
+        // Then
         assertThat(response.statusCode.value()).isEqualTo(400)
     }
 
     @Test
     fun `an update without a new secret passes none on and answers without the secret`() {
+        // Given
         val settings =
             PowerBiSettings(
                 PowerBiCredentials("tenant", "client", "stored-secret"),
@@ -111,12 +124,14 @@ class PowerBiControllerTest {
             )
         whenever(settingsService.update("tenant", "client", null, settings.dashboards)).thenReturn(settings)
 
+        // When
         val response =
             adminController.updateSettings(
                 UpdatePowerBiSettingsRequestDto("tenant", "client", null, settings.dashboards),
                 token("admin-1")
             )
 
+        // Then
         assertThat(response.statusCode.value()).isEqualTo(200)
         assertThat((response.body as PowerBiSettingsDto).clientSecretConfigured).isTrue()
         assertThat(response.body.toString()).doesNotContain("stored-secret")
@@ -124,8 +139,10 @@ class PowerBiControllerTest {
 
     @Test
     fun `a settings update must name the dashboards, as the ones left out are deleted`() {
+        // Given
         val mapper = jacksonObjectMapper()
 
+        // When / Then
         assertThatThrownBy {
             mapper.readValue<UpdatePowerBiSettingsRequestDto>("""{"tenantId": "tenant", "clientId": "client"}""")
         }.isInstanceOf(MismatchedInputException::class.java)

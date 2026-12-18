@@ -71,8 +71,10 @@ class PowerBiApiClientTest {
 
     @Test
     fun `startRefresh posts to the dataset refreshes with the bearer token and returns the request id`() {
+        // Given
         mockWebServer.enqueue(MockResponse().setResponseCode(202).addHeader("RequestId", "req-1"))
 
+        // When / Then
         assertThat(client.startRefresh(auth, dataset)).isEqualTo("req-1")
 
         val request = mockWebServer.takeRequest()
@@ -83,6 +85,7 @@ class PowerBiApiClientTest {
 
     @Test
     fun `startRefresh maps a running refresh to REFRESH_ALREADY_RUNNING`() {
+        // Given
         mockWebServer.enqueue(
             MockResponse()
                 .setResponseCode(400)
@@ -91,21 +94,26 @@ class PowerBiApiClientTest {
                 )
         )
 
+        // When
         val thrown = catchThrowableOfType(ExternalSystemException::class.java) { client.startRefresh(auth, dataset) }
 
+        // Then
         assertThat(thrown.code).isEqualTo(PowerBiError.REFRESH_ALREADY_RUNNING)
     }
 
     @Test
     fun `startRefresh maps any other rejection to REFRESH_REJECTED with the Power BI message`() {
+        // Given
         mockWebServer.enqueue(
             MockResponse()
                 .setResponseCode(429)
                 .setBody("""{"error":{"code":"TooManyRequests","message":"Daily refresh limit reached"}}""")
         )
 
+        // When
         val thrown = catchThrowableOfType(ExternalSystemException::class.java) { client.startRefresh(auth, dataset) }
 
+        // Then
         assertThat(thrown.code).isEqualTo(PowerBiError.REFRESH_REJECTED)
         assertThat(thrown.message).isEqualTo("Daily refresh limit reached")
     }
@@ -118,71 +126,89 @@ class PowerBiApiClientTest {
 
     @Test
     fun `a rejected sign-in is reported as SIGN_IN_FAILED instead of an unexplained server error`() {
+        // Given
         val signInClient = clientWithFailingSignIn(HttpClientErrorException(HttpStatus.UNAUTHORIZED))
 
+        // When
         val thrown =
             catchThrowableOfType(ExternalSystemException::class.java) {
                 signInClient.startRefresh(auth, dataset)
             }
 
+        // Then
         assertThat(thrown.code).isEqualTo(PowerBiError.SIGN_IN_FAILED)
     }
 
     @Test
     fun `an unreachable sign-in service is reported as REQUEST_FAILED`() {
+        // Given
         val signInClient = clientWithFailingSignIn(ResourceAccessException("connection refused"))
 
+        // When
         val thrown =
             catchThrowableOfType(ExternalSystemException::class.java) {
                 signInClient.latestRefresh(auth, dataset)
             }
 
+        // Then
         assertThat(thrown.code).isEqualTo(PowerBiError.REQUEST_FAILED)
     }
 
     @Test
     fun `startRefresh falls back to the HTTP status when the rejection has no Power BI error body`() {
+        // Given
         mockWebServer.enqueue(MockResponse().setResponseCode(429))
 
+        // When
         val thrown = catchThrowableOfType(ExternalSystemException::class.java) { client.startRefresh(auth, dataset) }
 
+        // Then
         assertThat(thrown.code).isEqualTo(PowerBiError.REFRESH_REJECTED)
         assertThat(thrown.message).contains("429")
     }
 
     @Test
     fun `startRefresh without access to the workspace is REQUEST_FAILED, as that is not the daily limit`() {
+        // Given
         mockWebServer.enqueue(MockResponse().setResponseCode(403))
 
+        // When
         val thrown = catchThrowableOfType(ExternalSystemException::class.java) { client.startRefresh(auth, dataset) }
 
+        // Then
         assertThat(thrown.code).isEqualTo(PowerBiError.REQUEST_FAILED)
         assertThat(thrown.message).contains("403")
     }
 
     @Test
     fun `the token is fetched once and reused for the next calls`() {
+        // Given
         val authProvider: AuthProvider = mock()
         whenever(authProvider.fetchToken(auth)).thenReturn(TokenResponse("access-token"))
         val reusing = PowerBiApiClient(restClientOf(mockWebServer), authProvider, jacksonObjectMapper())
         repeat(3) { mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("""{"value":[]}""")) }
 
+        // When
         repeat(3) { reusing.latestRefresh(auth, dataset) }
 
+        // Then
         verify(authProvider, times(1)).fetchToken(auth)
     }
 
     @Test
     fun `a token the API rejected is not reused`() {
+        // Given
         val authProvider: AuthProvider = mock()
         whenever(authProvider.fetchToken(auth)).thenReturn(TokenResponse("access-token"))
         val reusing = PowerBiApiClient(restClientOf(mockWebServer), authProvider, jacksonObjectMapper())
         mockWebServer.enqueue(MockResponse().setResponseCode(401))
         mockWebServer.enqueue(MockResponse().setResponseCode(200).setBody("""{"value":[]}"""))
 
+        // When
         catchThrowableOfType(ExternalSystemException::class.java) { reusing.latestRefresh(auth, dataset) }
         reusing.latestRefresh(auth, dataset)
 
+        // Then
         verify(authProvider, times(2)).fetchToken(auth)
     }
 
@@ -203,12 +229,15 @@ class PowerBiApiClientTest {
 
     @Test
     fun `the sign-in asks the token endpoint for the client credentials and uses the token it gets`() {
+        // Given
         val tokenServer = MockWebServer().apply { start() }
         tokenServer.enqueue(MockResponse().setResponseCode(200).setBody("""{"access_token":"issued-token"}"""))
         val (signingIn, authAtServer) = clientWithRealSignIn(tokenServer)
 
+        // When
         signingIn.latestRefresh(authAtServer, dataset)
 
+        // Then
         val tokenRequest = tokenServer.takeRequest()
         assertThat(tokenRequest.path).isEqualTo("/tenant/oauth2/v2.0/token")
         assertThat(tokenRequest.body.readUtf8())
@@ -221,6 +250,7 @@ class PowerBiApiClientTest {
 
     @Test
     fun `a sign-in that Microsoft rejects is SIGN_IN_FAILED`() {
+        // Given
         val tokenServer = MockWebServer().apply { start() }
         tokenServer.enqueue(
             MockResponse()
@@ -229,9 +259,11 @@ class PowerBiApiClientTest {
         )
         val (signingIn, authAtServer) = clientWithRealSignIn(tokenServer)
 
+        // When
         val thrown =
             catchThrowableOfType(ExternalSystemException::class.java) { signingIn.latestRefresh(authAtServer, dataset) }
 
+        // Then
         assertThat(thrown.code).isEqualTo(PowerBiError.SIGN_IN_FAILED)
         assertThat(thrown.cause?.message).contains("AADSTS7000215")
         tokenServer.shutdown()
@@ -239,14 +271,17 @@ class PowerBiApiClientTest {
 
     @Test
     fun `a rejected status read is REQUEST_FAILED, not a rejected refresh`() {
+        // Given
         mockWebServer.enqueue(
             MockResponse()
                 .setResponseCode(404)
                 .setBody("""{"error":{"code":"ItemNotFound","message":"Dataset not found"}}""")
         )
 
+        // When
         val thrown = catchThrowableOfType(ExternalSystemException::class.java) { client.latestRefresh(auth, dataset) }
 
+        // Then
         assertThat(thrown.code).isEqualTo(PowerBiError.REQUEST_FAILED)
         assertThat(thrown.message).isEqualTo("Dataset not found")
     }
@@ -263,14 +298,17 @@ class PowerBiApiClientTest {
         powerBiStatus: String,
         expected: PowerBiRefreshStatus
     ) {
+        // Given
         mockWebServer.enqueue(
             MockResponse().setBody(
                 """{"value":[{"status":"$powerBiStatus","startTime":"2026-12-14T14:49:31.213Z","endTime":"2026-12-14T14:49:37.247Z"}]}"""
             )
         )
 
+        // When
         val state = client.latestRefresh(auth, dataset)
 
+        // Then
         assertThat(state.status).isEqualTo(expected)
         assertThat(state.startTime).isEqualTo(Instant.parse("2026-12-14T14:49:31.213Z"))
         assertThat(state.endTime).isEqualTo(Instant.parse("2026-12-14T14:49:37.247Z"))
@@ -280,6 +318,7 @@ class PowerBiApiClientTest {
 
     @Test
     fun `recentRefreshes reads the recent history, newest first, and the time zone of the schedule`() {
+        // Given
         mockWebServer.enqueue(
             MockResponse().setBody(
                 """{"value":[{"status":"Completed","refreshType":"ViaApi","startTime":"2026-12-16T07:13:24.707Z"},{"status":"Failed","startTime":"2026-12-16T06:58:37.460Z"}]}"""
@@ -289,8 +328,10 @@ class PowerBiApiClientTest {
             MockResponse().setBody("""{"days":["Monday"],"times":["05:00"],"localTimeZoneId":"UTC"}""")
         )
 
+        // When
         val recent = client.recentRefreshes(auth, dataset)
 
+        // Then
         assertThat(recent.refreshes.map { it.status })
             .containsExactly(PowerBiRefreshStatus.COMPLETED, PowerBiRefreshStatus.FAILED)
         assertThat(recent.timeZoneId).isEqualTo("UTC")
@@ -302,63 +343,79 @@ class PowerBiApiClientTest {
 
     @Test
     fun `recentRefreshes still returns the refreshes if the schedule cannot be read`() {
+        // Given
         mockWebServer.enqueue(
             MockResponse().setBody("""{"value":[{"status":"Completed","startTime":"2026-12-16T07:13:24.707Z"}]}""")
         )
         mockWebServer.enqueue(MockResponse().setResponseCode(404))
 
+        // When
         val recent = client.recentRefreshes(auth, dataset)
 
+        // Then
         assertThat(recent.refreshes).hasSize(1)
         assertThat(recent.timeZoneId).isNull()
     }
 
     @Test
     fun `latestRefresh has no end time while the refresh is running`() {
+        // Given
         mockWebServer.enqueue(
             MockResponse().setBody("""{"value":[{"status":"Unknown","startTime":"2026-12-14T14:49:31.213Z"}]}""")
         )
 
+        // When
         val state = client.latestRefresh(auth, dataset)
 
+        // Then
         assertThat(state.status).isEqualTo(PowerBiRefreshStatus.RUNNING)
         assertThat(state.endTime).isNull()
     }
 
     @Test
     fun `findRefresh returns the refresh with the request id from the recent history`() {
+        // Given
         mockWebServer.enqueue(
             MockResponse().setBody(
                 """{"value":[{"requestId":"req-2","status":"Unknown"},{"requestId":"req-1","status":"Completed"}]}"""
             )
         )
 
+        // When
         val state = client.findRefresh(auth, dataset, "req-1")
 
+        // Then
         assertThat(state?.status).isEqualTo(PowerBiRefreshStatus.COMPLETED)
         assertThat(mockWebServer.takeRequest().path).endsWith("/refreshes?\$top=10")
     }
 
     @Test
     fun `findRefresh returns null while the refresh is not in the history yet`() {
+        // Given
         mockWebServer.enqueue(MockResponse().setBody("""{"value":[{"requestId":"older","status":"Completed"}]}"""))
 
+        // When / Then
         assertThat(client.findRefresh(auth, dataset, "req-1")).isNull()
     }
 
     @Test
     fun `latestRefresh returns NONE when the dataset has no refresh yet`() {
+        // Given
         mockWebServer.enqueue(MockResponse().setBody("""{"value":[]}"""))
 
+        // When / Then
         assertThat(client.latestRefresh(auth, dataset).status).isEqualTo(PowerBiRefreshStatus.NONE)
     }
 
     @Test
     fun `latestRefresh reports an unparsable response with its body`() {
+        // Given
         mockWebServer.enqueue(MockResponse().setBody("not-json"))
 
+        // When
         val thrown = catchThrowableOfType(ExternalSystemException::class.java) { client.latestRefresh(auth, dataset) }
 
+        // Then
         assertThat(thrown.code).isEqualTo(PowerBiError.RESPONSE_PARSING_ERROR)
         assertThat(thrown.message).contains("not-json")
     }

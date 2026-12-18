@@ -29,8 +29,8 @@ class PowerBiSettingsRepositoryTest {
 
     @Test
     fun `stores the secret encrypted and reads it back decrypted`() {
+        // Given
         repository.save(PowerBiSettings(PowerBiCredentials("tenant", "client", "top-secret"), listOf(sales)))
-
         val body = argumentCaptor<Any>()
         verify(couchDbClient).putDatabaseDocument(
             eq(BACKEND_STATE_DATABASE),
@@ -38,8 +38,6 @@ class PowerBiSettingsRepositoryTest {
             body.capture()
         )
         val stored = body.firstValue as PowerBiSettingsDocument
-        assertThat(jacksonObjectMapper().writeValueAsString(stored)).doesNotContain("top-secret")
-
         whenever(
             couchDbClient.getDatabaseDocument(
                 database = eq(BACKEND_STATE_DATABASE),
@@ -49,13 +47,18 @@ class PowerBiSettingsRepositoryTest {
             )
         ).thenReturn(stored)
 
+        // When
         val read = repository.find()
+
+        // Then
+        assertThat(jacksonObjectMapper().writeValueAsString(stored)).doesNotContain("top-secret")
         assertThat(read?.credentials?.clientSecret).isEqualTo("top-secret")
         assertThat(read?.dashboards).containsExactly(sales)
     }
 
     @Test
     fun `a secret that cannot be decrypted counts as not configured, so it can be entered again`() {
+        // Given
         repository.save(PowerBiSettings(PowerBiCredentials("tenant", "client", "top-secret"), listOf(sales)))
         val body = argumentCaptor<Any>()
         verify(couchDbClient).putDatabaseDocument(any(), any(), body.capture())
@@ -70,14 +73,17 @@ class PowerBiSettingsRepositoryTest {
         val otherKey =
             CouchDbPowerBiSettingsRepository(couchDbClient, CryptoService(CryptoConfig(secret = "other-key")))
 
+        // When
         val read = otherKey.find()
 
+        // Then
         assertThat(read?.credentials).isNull()
         assertThat(read?.dashboards).containsExactly(sales)
     }
 
     @Test
     fun `returns null when no settings were saved yet`() {
+        // Given
         whenever(
             couchDbClient.getDatabaseDocument(
                 database = any(),
@@ -87,20 +93,24 @@ class PowerBiSettingsRepositoryTest {
             )
         ).thenAnswer { throw NotFoundException(code = DefaultCouchDbClientErrorCode.NOT_FOUND) }
 
+        // When / Then
         assertThat(repository.find()).isNull()
     }
 
     @Test
     fun `permission documents are written for current dashboards and removed for dropped ones`() {
+        // Given
         val stock = sales.copy(key = "stock", name = "Stock")
         val old = sales.copy(key = "old")
         whenever(couchDbClient.deleteDatabaseDocument("app", "PowerBiRefresh:old"))
             .thenAnswer { throw ExternalSystemException(code = DefaultCouchDbClientErrorCode.NOT_FOUND) }
-
         val documents = PowerBiRefreshPermissionDocuments(couchDbClient)
+
+        // When
         documents.write(listOf(sales, stock))
         documents.deleteRemoved(previous = listOf(sales, old), current = listOf(sales, stock))
 
+        // Then
         verify(couchDbClient).putDatabaseDocument("app", "PowerBiRefresh:sales", mapOf("name" to "Sales"))
         verify(couchDbClient).putDatabaseDocument("app", "PowerBiRefresh:stock", mapOf("name" to "Stock"))
         verify(couchDbClient).deleteDatabaseDocument("app", "PowerBiRefresh:old")

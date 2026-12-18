@@ -89,6 +89,11 @@ class PowerBiRefreshServiceTest {
             .thenReturn(mapOf("user-1" to permitted))
     }
 
+    private val completedToday =
+        listOf(
+            PowerBiRefreshState(PowerBiRefreshStatus.COMPLETED, startTime = Instant.parse("2026-12-15T09:00:00Z"))
+        )
+
     private fun loggedEntry(): PowerBiRefreshLogEntry {
         val entry = argumentCaptor<PowerBiRefreshLogEntry>()
         verify(refreshLog).record(entry.capture())
@@ -97,29 +102,36 @@ class PowerBiRefreshServiceTest {
 
     @Test
     fun `listDashboards returns only the dashboards the user may read`() {
+        // When / Then
         assertThat(service.listDashboards("user-1")).containsExactly(sales)
     }
 
     @Test
     fun `an empty permission answer denies`() {
+        // Given
         whenever(permissionCheckClient.checkPermissionsOrThrow(listOf("user-1"), "PowerBiRefresh:sales", "read"))
             .thenReturn(emptyMap())
 
+        // When / Then
         assertThat(service.listDashboards("user-1")).isEmpty()
     }
 
     @Test
     fun `a failed permission check is a server error and not a denial`() {
+        // Given
         whenever(permissionCheckClient.checkPermissionsOrThrow(listOf("user-1"), "PowerBiRefresh:sales", "read"))
             .thenThrow(PermissionCheckFailedException("PowerBiRefresh:sales", RuntimeException("down")))
 
+        // When
         val thrown = catchThrowableOfType(ExternalSystemException::class.java) { service.listDashboards("user-1") }
 
+        // Then
         assertThat(thrown.code).isEqualTo(PowerBiError.PERMISSION_CHECK_FAILED)
     }
 
     @Test
     fun `startRefresh without update permission is forbidden and starts nothing`() {
+        // When / Then
         assertThatThrownBy { service.startRefresh("user-1", "stock") }
             .isInstanceOf(ForbiddenAccessException::class.java)
         verify(apiClient, never()).startRefresh(any(), any())
@@ -127,6 +139,7 @@ class PowerBiRefreshServiceTest {
 
     @Test
     fun `the status counts the refreshes since the day began in the time zone of the schedule`() {
+        // Given
         val now = Instant.parse("2026-12-15T10:00:00Z")
         whenever(apiClient.recentRefreshes(auth, sales.toDataset())).thenReturn(
             RecentRefreshes(
@@ -139,8 +152,10 @@ class PowerBiRefreshServiceTest {
             )
         )
 
+        // When
         val state = service.latestRefresh("user-1", "sales")
 
+        // Then
         assertThat(state.status).isEqualTo(PowerBiRefreshStatus.COMPLETED)
         assertThat(state.refreshesToday).isEqualTo(2)
         assertThat(state.nextResetAt).isEqualTo(Instant.parse("2026-12-16T00:00:00Z"))
@@ -148,6 +163,7 @@ class PowerBiRefreshServiceTest {
 
     @Test
     fun `the day of another time zone begins at its own midnight`() {
+        // Given
         // 10:00 UTC is 15:30 in Kolkata, where the day began at 18:30 UTC the day before
         whenever(apiClient.recentRefreshes(auth, sales.toDataset())).thenReturn(
             RecentRefreshes(
@@ -165,14 +181,17 @@ class PowerBiRefreshServiceTest {
             )
         )
 
+        // When
         val state = service.latestRefresh("user-1", "sales")
 
+        // Then
         assertThat(state.refreshesToday).isEqualTo(1)
         assertThat(state.nextResetAt).isEqualTo(Instant.parse("2026-12-15T18:30:00Z"))
     }
 
     @Test
     fun `a Windows time zone name from Power BI is understood`() {
+        // Given
         // 10:00 UTC is 07:00 in Santiago (UTC-3 in December), where the day began at 03:00 UTC
         whenever(apiClient.recentRefreshes(auth, sales.toDataset())).thenReturn(
             RecentRefreshes(
@@ -190,52 +209,68 @@ class PowerBiRefreshServiceTest {
             )
         )
 
+        // When
         val state = service.latestRefresh("user-1", "sales")
 
+        // Then
         assertThat(state.refreshesToday).isEqualTo(1)
         assertThat(state.nextResetAt).isEqualTo(Instant.parse("2026-12-16T03:00:00Z"))
     }
 
     @Test
-    fun `the count is left out if the time zone is missing or not known`() {
-        val refreshes =
-            listOf(
-                PowerBiRefreshState(PowerBiRefreshStatus.COMPLETED, startTime = Instant.parse("2026-12-15T09:00:00Z"))
-            )
+    fun `the count is left out if the time zone is missing`() {
+        // Given
         whenever(apiClient.recentRefreshes(auth, sales.toDataset()))
-            .thenReturn(RecentRefreshes(refreshes, timeZoneId = null))
-        assertThat(service.latestRefresh("user-1", "sales").refreshesToday).isNull()
+            .thenReturn(RecentRefreshes(completedToday, timeZoneId = null))
 
+        // When / Then
+        assertThat(service.latestRefresh("user-1", "sales").refreshesToday).isNull()
+    }
+
+    @Test
+    fun `the count and the reset are left out if the time zone is not known`() {
+        // Given
         whenever(apiClient.recentRefreshes(auth, sales.toDataset()))
-            .thenReturn(RecentRefreshes(refreshes, timeZoneId = "Tokyo Standard Time"))
+            .thenReturn(RecentRefreshes(completedToday, timeZoneId = "Nowhere Standard Time"))
+
+        // When
         val state = service.latestRefresh("user-1", "sales")
+
+        // Then
         assertThat(state.refreshesToday).isNull()
         assertThat(state.nextResetAt).isNull()
     }
 
     @Test
     fun `the status of a dataset without refreshes is none, used zero times`() {
+        // Given
         whenever(apiClient.recentRefreshes(auth, sales.toDataset()))
             .thenReturn(RecentRefreshes(emptyList(), timeZoneId = "UTC"))
 
+        // When
         val state = service.latestRefresh("user-1", "sales")
 
+        // Then
         assertThat(state.status).isEqualTo(PowerBiRefreshStatus.NONE)
         assertThat(state.refreshesToday).isEqualTo(0)
     }
 
     @Test
     fun `an unknown dashboard is not found`() {
+        // When / Then
         assertThatThrownBy { service.latestRefresh("user-1", "unknown") }
             .isInstanceOf(NotFoundException::class.java)
     }
 
     @Test
     fun `missing credentials are reported only to users with permission`() {
+        // Given
         whenever(settingsService.find()).thenReturn(PowerBiSettings(null, listOf(sales, stock)))
 
+        // When
         val thrown = catchThrowableOfType(NotFoundException::class.java) { service.latestRefresh("user-1", "sales") }
 
+        // Then
         assertThat(thrown.code).isEqualTo(PowerBiError.NOT_CONFIGURED)
         assertThatThrownBy { service.latestRefresh("user-1", "stock") }
             .isInstanceOf(ForbiddenAccessException::class.java)
@@ -243,12 +278,15 @@ class PowerBiRefreshServiceTest {
 
     @Test
     fun `startRefresh does not start a second refresh while one is running, and logs the attempt`() {
+        // Given
         whenever(apiClient.latestRefresh(auth, sales.toDataset()))
             .thenReturn(PowerBiRefreshState(PowerBiRefreshStatus.RUNNING))
 
+        // When
         val thrown =
             catchThrowableOfType(ExternalSystemException::class.java) { service.startRefresh("user-1", "sales") }
 
+        // Then
         assertThat(thrown.code).isEqualTo(PowerBiError.REFRESH_ALREADY_RUNNING)
         verify(apiClient, never()).startRefresh(any(), any())
         assertThat(loggedEntry().outcome).isEqualTo("REFRESH_ALREADY_RUNNING")
@@ -256,6 +294,7 @@ class PowerBiRefreshServiceTest {
 
     @Test
     fun `startRefresh waits until the started refresh has finished`() {
+        // Given
         whenever(apiClient.startRefresh(auth, sales.toDataset())).thenReturn("req-1")
         whenever(apiClient.findRefresh(auth, sales.toDataset(), "req-1")).thenReturn(
             null,
@@ -263,8 +302,10 @@ class PowerBiRefreshServiceTest {
             PowerBiRefreshState(PowerBiRefreshStatus.COMPLETED, requestId = "req-1")
         )
 
+        // When
         val state = service.startRefresh("user-1", "sales")
 
+        // Then
         assertThat(state.status).isEqualTo(PowerBiRefreshStatus.COMPLETED)
         assertThat(sleeps).hasSize(2)
         assertThat(loggedEntry())
@@ -281,12 +322,15 @@ class PowerBiRefreshServiceTest {
 
     @Test
     fun `a started refresh is answered as running when looking at its progress fails`() {
+        // Given
         whenever(apiClient.startRefresh(auth, sales.toDataset())).thenReturn("req-1")
         whenever(apiClient.findRefresh(auth, sales.toDataset(), "req-1"))
             .thenAnswer { throw ExternalSystemException(message = "429", code = PowerBiError.REQUEST_FAILED) }
 
+        // When
         val state = service.startRefresh("user-1", "sales")
 
+        // Then
         assertThat(state.status).isEqualTo(PowerBiRefreshStatus.RUNNING)
         assertThat(state.requestId).isEqualTo("req-1")
         assertThat(loggedEntry().outcome).isEqualTo("STARTED")
@@ -294,55 +338,67 @@ class PowerBiRefreshServiceTest {
 
     @Test
     fun `the time the requests take counts towards the wait`() {
+        // Given
         whenever(apiClient.startRefresh(auth, sales.toDataset())).thenReturn("req-1")
         whenever(apiClient.findRefresh(auth, sales.toDataset(), "req-1")).thenAnswer {
             now = now.plusSeconds(5)
             PowerBiRefreshState(PowerBiRefreshStatus.RUNNING, requestId = "req-1")
         }
 
+        // When
         val state = service.startRefresh("user-1", "sales")
 
+        // Then
         assertThat(state.status).isEqualTo(PowerBiRefreshStatus.RUNNING)
         assertThat(sleeps).hasSize(1)
     }
 
     @Test
     fun `startRefresh answers running when the refresh takes longer than the wait`() {
+        // Given
         whenever(apiClient.startRefresh(auth, sales.toDataset())).thenReturn("req-1")
         whenever(apiClient.findRefresh(auth, sales.toDataset(), "req-1"))
             .thenReturn(PowerBiRefreshState(PowerBiRefreshStatus.RUNNING, requestId = "req-1"))
 
+        // When
         val state = service.startRefresh("user-1", "sales")
 
+        // Then
         assertThat(state.status).isEqualTo(PowerBiRefreshStatus.RUNNING)
         assertThat(sleeps).hasSize(3)
     }
 
     @Test
     fun `startRefresh answers running without waiting when Power BI sent no request id`() {
+        // Given
         whenever(apiClient.startRefresh(auth, sales.toDataset())).thenReturn(null)
 
+        // When / Then
         assertThat(service.startRefresh("user-1", "sales").status).isEqualTo(PowerBiRefreshStatus.RUNNING)
         verify(apiClient, never()).findRefresh(any(), any(), any())
     }
 
     @Test
     fun `a rejected start is logged with its error code`() {
+        // Given
         whenever(apiClient.startRefresh(auth, sales.toDataset())).thenAnswer {
             throw ExternalSystemException(message = "Daily limit", code = PowerBiError.REFRESH_REJECTED)
         }
 
+        // When / Then
         assertThatThrownBy { service.startRefresh("user-1", "sales") }.hasMessage("Daily limit")
         assertThat(loggedEntry().outcome).isEqualTo("REFRESH_REJECTED")
     }
 
     @Test
     fun `a failing log write does not fail a started refresh`() {
+        // Given
         whenever(apiClient.startRefresh(auth, sales.toDataset())).thenReturn("req-1")
         whenever(apiClient.findRefresh(eq(auth), eq(sales.toDataset()), eq("req-1")))
             .thenReturn(PowerBiRefreshState(PowerBiRefreshStatus.COMPLETED, requestId = "req-1"))
         doThrow(RuntimeException("CouchDB down")).whenever(refreshLog).record(any())
 
+        // When / Then
         assertThat(service.startRefresh("user-1", "sales").status).isEqualTo(PowerBiRefreshStatus.COMPLETED)
     }
 }

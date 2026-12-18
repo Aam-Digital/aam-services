@@ -26,12 +26,15 @@ class PowerBiSettingsServiceTest {
 
     @Test
     fun `update writes the documents, stores the settings, then deletes the documents of removed dashboards`() {
+        // Given
         whenever(repository.find()).thenReturn(
             PowerBiSettings(PowerBiCredentials("tenant", "client", "old-secret"), listOf(sales, stock))
         )
 
+        // When
         service.update("tenant", "client", "new-secret", listOf(sales))
 
+        // Then
         val saved = argumentCaptor<PowerBiSettings>()
         val order = inOrder(permissionDocuments, repository)
         order.verify(permissionDocuments).write(listOf(sales))
@@ -42,19 +45,24 @@ class PowerBiSettingsServiceTest {
 
     @Test
     fun `update without a secret keeps the stored one`() {
+        // Given
         whenever(repository.find()).thenReturn(
             PowerBiSettings(PowerBiCredentials("tenant", "client", "stored-secret"), emptyList())
         )
 
+        // When
         val settings = service.update("tenant", "client", clientSecret = " ", dashboards = listOf(sales))
 
+        // Then
         assertThat(settings.credentials?.clientSecret).isEqualTo("stored-secret")
     }
 
     @Test
     fun `update without a secret fails when none is stored yet`() {
+        // Given
         whenever(repository.find()).thenReturn(null)
 
+        // When / Then
         assertThatThrownBy { service.update("tenant", "client", clientSecret = null, dashboards = emptyList()) }
             .isInstanceOf(InvalidArgumentException::class.java)
             .hasMessageContaining("clientSecret")
@@ -64,6 +72,7 @@ class PowerBiSettingsServiceTest {
     @ParameterizedTest
     @ValueSource(strings = ["Sales", "sales/other", "-sales", "", "sales report"])
     fun `update rejects dashboard keys that are not safe in document ids and paths`(key: String) {
+        // When / Then
         assertThatThrownBy { service.update("tenant", "client", "secret", listOf(sales.copy(key = key))) }
             .isInstanceOf(InvalidArgumentException::class.java)
         verify(repository, never()).save(any())
@@ -71,6 +80,7 @@ class PowerBiSettingsServiceTest {
 
     @Test
     fun `update rejects ids with path characters`() {
+        // When / Then
         assertThatThrownBy {
             service.update("tenant", "client", "secret", listOf(sales.copy(datasetId = "ds-1/../other")))
         }.isInstanceOf(InvalidArgumentException::class.java)
@@ -78,6 +88,7 @@ class PowerBiSettingsServiceTest {
 
     @Test
     fun `update rejects duplicate dashboard keys`() {
+        // When / Then
         assertThatThrownBy { service.update("tenant", "client", "secret", listOf(sales, sales.copy(name = "Again"))) }
             .isInstanceOf(InvalidArgumentException::class.java)
             .hasMessageContaining("unique")
@@ -85,8 +96,10 @@ class PowerBiSettingsServiceTest {
 
     @Test
     fun `update rejects more than 100 dashboards`() {
+        // Given
         val dashboards = (0..100).map { sales.copy(key = "d$it") }
 
+        // When / Then
         assertThatThrownBy { service.update("tenant", "client", "secret", dashboards) }
             .isInstanceOf(InvalidArgumentException::class.java)
             .hasMessageContaining("100")
@@ -94,6 +107,7 @@ class PowerBiSettingsServiceTest {
 
     @Test
     fun `credentials never print the secret`() {
+        // When / Then
         assertThat(PowerBiCredentials("tenant", "client", "top-secret").toString()).doesNotContain("top-secret")
     }
 }
