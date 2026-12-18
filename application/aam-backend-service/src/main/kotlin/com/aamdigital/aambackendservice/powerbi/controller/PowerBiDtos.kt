@@ -14,13 +14,11 @@ data class PowerBiDashboardDto(
  * @property status `NONE`, `RUNNING`, `COMPLETED` or `FAILED`
  * @property startTime ISO-8601 timestamp, if Power BI reported one
  * @property endTime ISO-8601 timestamp, missing while running
- * @property refreshesToday refreshes of any kind started today in the dataset's time zone; only in the status response
  */
 data class PowerBiRefreshStateDto(
     val status: String,
     val startTime: String?,
-    val endTime: String?,
-    val refreshesToday: Int? = null
+    val endTime: String?
 )
 
 /**
@@ -53,8 +51,7 @@ internal fun PowerBiRefreshState.toDto() =
     PowerBiRefreshStateDto(
         status = status.name,
         startTime = startTime?.toString(),
-        endTime = endTime?.toString(),
-        refreshesToday = refreshesToday
+        endTime = endTime?.toString()
     )
 
 internal fun PowerBiSettings?.toDto() =

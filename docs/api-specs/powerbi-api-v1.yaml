@@ -208,15 +208,6 @@ components:
           type: string
           format: date-time
           nullable: true
-        refreshesToday:
-          type: integer
-          nullable: true
-          description: >
-            How many refreshes of any kind (e.g. scheduled ones too) started today, as far as Power BI's recent
-            history reaches. A day begins at midnight in the time zone of the dataset's refresh settings, which is
-            the day Power BI counts its daily refresh limit in. Only set in the status response, not when a refresh
-            is started, and missing if Power BI does not tell the time zone or it is not one Java knows (e.g. a
-            Windows name such as "W. Europe Standard Time").
     DashboardSettings:
       type: object
       required: [ key, name, workspaceId, datasetId ]

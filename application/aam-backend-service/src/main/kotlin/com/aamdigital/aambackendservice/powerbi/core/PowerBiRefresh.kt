@@ -31,14 +31,10 @@ enum class PowerBiRefreshStatus {
 
 /**
  * @property requestId Power BI's id of the refresh, the same in the response that started it and in the history
- * @property refreshesToday how many refreshes (of any kind, e.g. scheduled ones too) started since the day began in
- * the time zone of the dataset's refresh settings, which is the day Power BI counts its daily limit in, as far as
- * the recent history reaches; only set when the status is read, and null if that time zone is unknown
  */
 data class PowerBiRefreshState(
     val status: PowerBiRefreshStatus,
     val startTime: Instant? = null,
     val endTime: Instant? = null,
-    val requestId: String? = null,
-    val refreshesToday: Int? = null
+    val requestId: String? = null
 )
