@@ -1,6 +1,5 @@
 package com.aamdigital.aambackendservice.admin.apiclient.controller
 
-import com.aamdigital.aambackendservice.admin.RequiresAdminAccess
 import com.aamdigital.aambackendservice.admin.apiclient.core.ApiClientAdministration
 import com.aamdigital.aambackendservice.admin.apiclient.core.ApiClientAdministrationError
 import com.aamdigital.aambackendservice.admin.apiclient.domain.ApiClient
@@ -10,6 +9,7 @@ import com.aamdigital.aambackendservice.common.error.AamException
 import com.aamdigital.aambackendservice.common.error.HttpErrorDto
 import com.aamdigital.aambackendservice.common.keycloak.core.ClientScopeRequest
 import com.aamdigital.aambackendservice.common.keycloak.di.ConditionalOnKeycloakAdminAccess
+import com.aamdigital.aambackendservice.common.security.RequiresAdminAccess
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity

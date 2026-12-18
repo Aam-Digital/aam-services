@@ -1,7 +1,5 @@
-package com.aamdigital.aambackendservice.admin
+package com.aamdigital.aambackendservice.common.security
 
-import com.aamdigital.aambackendservice.common.security.AamAuthorities
-import com.aamdigital.aambackendservice.common.security.AamRealmRoles
 import org.springframework.security.access.prepost.PreAuthorize
 
 /**

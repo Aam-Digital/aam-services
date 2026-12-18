@@ -12,6 +12,7 @@ A modularize Spring Boot application that contains API modules for [Aam Digital'
 - **[Reporting](./docs/modules/reporting.md)**: Calculate aggregated reports and run queries on all data, accessible for external services for API integrations of systems
 - **[Export](./docs/modules/export.md)**: Template based file export API. Uses [carbone.io](https://carbone.io) as templating engine.
 - **[Skill](./docs/modules/skill.md)**: Integration with external system (SkillLab) to link and pull data into Aam Digital.
+- **[Power BI](./docs/modules/powerbi.md)**: Start a refresh of Power BI dashboards from the app, with permissions per dashboard.
 - **[Notification](./docs/modules/notification.md)**: Push Notification system, triggering events based on custom rules for each user.
 - **[Third-Party-Authentication](./docs/modules/third-party-authentication.md)**: "Single-Sign-On" integration with other platforms.
 - **[Admin](./docs/modules/admin.md)**: Administration by the app's administrators, e.g. self-service API clients (the credentials of external systems for the other modules' APIs).
@@ -183,7 +184,7 @@ checked against the owning module's spec; at the end of the run, each strict
 module is checked for **coverage** (every documented operation is exercised) and
 **inventory** (every controller endpoint is documented).
 
-Strictness is per module via a system property (default: `reporting,export,notification`) —
+Strictness is per module via a system property (default: `reporting,export,notification,admin,powerbi`) —
 unlisted modules run in report-only mode (mismatches are logged, the build stays
 green). Override the default to widen, narrow, or disable enforcement:
 

@@ -69,6 +69,7 @@ class CucumberIntegrationTest(
 
     @Before
     fun `log scenario start`() {
+        PowerBiMockServer.reset()
         reset(mailSenderService, userProfileProvider, triggerWebhookUseCase, authenticationProvider)
         whenever(userProfileProvider.getUserProfile(any())).thenAnswer { invocation ->
             UserProfile(invocation.getArgument(0), "integration-test-user@example.com", linkedEntityId = null)
@@ -93,6 +94,7 @@ class CucumberIntegrationTest(
         // aam-backend-state survives reset() (see CouchDbTestingService), so the per-scenario
         // state inside it is cleared explicitly
         couchDbTestingService.deleteDocumentsByPrefix(BACKEND_STATE_DATABASE, "UserDevice")
+        couchDbTestingService.deleteDocumentsByPrefix(BACKEND_STATE_DATABASE, "PowerBi")
         storedId = null
         latestNotificationConfigUserIdentifier = null
         storedSessionId = null
@@ -118,6 +120,30 @@ class CucumberIntegrationTest(
         realm: String
     ) {
         fetchUserToken(client, username, password, realm)
+    }
+
+    @Given("Power BI has a {word} refresh of the dataset")
+    fun `power bi has a refresh`(status: String) {
+        PowerBiMockServer.addRefresh(
+            when (status) {
+                "completed" -> "Completed"
+                "running" -> "Unknown"
+                else -> "Failed"
+            }
+        )
+    }
+
+    @Given("Power BI rejects starting a refresh with status {int} and error {word}")
+    fun `power bi rejects a refresh`(
+        httpStatus: Int,
+        errorCode: String
+    ) {
+        PowerBiMockServer.rejectStart(httpStatus, errorCode)
+    }
+
+    @Given("Microsoft rejects the sign-in of the Power BI app registration")
+    fun `microsoft rejects the sign in`() {
+        PowerBiMockServer.rejectSignIn()
     }
 
     @Given("all default databases are created")
@@ -320,7 +346,7 @@ class CucumberIntegrationTest(
         property: String
     ) {
         Assert.assertEquals(true, parseBodyToObjectNode()?.has(property))
-        val actualValue = parseBodyToObjectNode()?.get(property)?.textValue()
+        val actualValue = parseBodyToObjectNode()?.get(property)?.asText()
         if (value.contains("|")) {
             val acceptedValues =
                 value
