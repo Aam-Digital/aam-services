@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.RestController
 /**
  * Power BI dashboards for users of the app: list them, start a refresh, read the latest refresh.
  * Each call is checked against the user's permissions on the dashboard's `PowerBiRefresh` document.
+ * That check is not done here but in [PowerBiRefreshService], because it depends on the dashboard, which only the
+ * service looks up from the settings. The controller only requires a user of the app and reads the user from the token.
  */
 @RestController
 @RequestMapping("/v1/powerbi/dashboard")
