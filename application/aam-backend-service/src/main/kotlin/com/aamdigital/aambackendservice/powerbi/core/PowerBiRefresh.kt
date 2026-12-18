@@ -12,6 +12,7 @@ enum class PowerBiError : AamErrorCode {
     NOT_CONFIGURED,
     DASHBOARD_NOT_FOUND,
     ACCESS_DENIED,
+    PERMISSION_CHECK_FAILED,
     INVALID_SETTINGS
 }
 

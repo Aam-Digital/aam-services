@@ -4,6 +4,7 @@ import com.aamdigital.aambackendservice.common.error.ExternalSystemException
 import com.aamdigital.aambackendservice.common.error.ForbiddenAccessException
 import com.aamdigital.aambackendservice.common.error.NotFoundException
 import com.aamdigital.aambackendservice.common.permission.core.PermissionCheckClient
+import com.aamdigital.aambackendservice.common.permission.core.PermissionCheckFailedException
 import com.aamdigital.aambackendservice.powerbi.client.PowerBiApiClient
 import com.aamdigital.aambackendservice.powerbi.client.RecentRefreshes
 import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshLog
@@ -66,7 +67,7 @@ class PowerBiRefreshServiceTest {
         action: String,
         permitted: Boolean
     ) {
-        whenever(permissionCheckClient.checkPermissions(listOf("user-1"), entityId, action))
+        whenever(permissionCheckClient.checkPermissionsOrThrow(listOf("user-1"), entityId, action))
             .thenReturn(mapOf("user-1" to permitted))
     }
 
@@ -82,11 +83,21 @@ class PowerBiRefreshServiceTest {
     }
 
     @Test
-    fun `a failed or empty permission check denies`() {
-        whenever(permissionCheckClient.checkPermissions(listOf("user-1"), "PowerBiRefresh:sales", "read"))
+    fun `an empty permission answer denies`() {
+        whenever(permissionCheckClient.checkPermissionsOrThrow(listOf("user-1"), "PowerBiRefresh:sales", "read"))
             .thenReturn(emptyMap())
 
         assertThat(service.listDashboards("user-1")).isEmpty()
+    }
+
+    @Test
+    fun `a failed permission check is a server error and not a denial`() {
+        whenever(permissionCheckClient.checkPermissionsOrThrow(listOf("user-1"), "PowerBiRefresh:sales", "read"))
+            .thenThrow(PermissionCheckFailedException("PowerBiRefresh:sales", RuntimeException("down")))
+
+        val thrown = catchThrowableOfType(ExternalSystemException::class.java) { service.listDashboards("user-1") }
+
+        assertThat(thrown.code).isEqualTo(PowerBiError.PERMISSION_CHECK_FAILED)
     }
 
     @Test
@@ -248,6 +259,19 @@ class PowerBiRefreshServiceTest {
                     requestId = "req-1"
                 )
             )
+    }
+
+    @Test
+    fun `a started refresh is answered as running when looking at its progress fails`() {
+        whenever(apiClient.startRefresh(auth, sales.toDataset())).thenReturn("req-1")
+        whenever(apiClient.findRefresh(auth, sales.toDataset(), "req-1"))
+            .thenAnswer { throw ExternalSystemException(message = "429", code = PowerBiError.REQUEST_FAILED) }
+
+        val state = service.startRefresh("user-1", "sales")
+
+        assertThat(state.status).isEqualTo(PowerBiRefreshStatus.RUNNING)
+        assertThat(state.requestId).isEqualTo("req-1")
+        assertThat(loggedEntry().outcome).isEqualTo("STARTED")
     }
 
     @Test

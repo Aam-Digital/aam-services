@@ -257,7 +257,7 @@ components:
             $ref: '#/components/schemas/DashboardSettings'
     UpdateSettings:
       type: object
-      required: [ tenantId, clientId ]
+      required: [ tenantId, clientId, dashboards ]
       properties:
         tenantId:
           type: string
@@ -269,6 +269,7 @@ components:
         dashboards:
           type: array
           maxItems: 100
+          description: All dashboards; the ones left out are deleted, so an empty list removes all of them
           items:
             $ref: '#/components/schemas/DashboardSettings'
     Error:

@@ -41,12 +41,13 @@ data class PowerBiSettingsDto(
  * Request body of `PUT /v1/admin/powerbi/settings`.
  *
  * @property clientSecret a new secret; leave it out or blank to keep the stored one
+ * @property dashboards all dashboards; required, because the ones left out are deleted (`[]` removes all of them)
  */
 data class UpdatePowerBiSettingsRequestDto(
     val tenantId: String,
     val clientId: String,
     val clientSecret: String? = null,
-    val dashboards: List<PowerBiDashboard> = emptyList()
+    val dashboards: List<PowerBiDashboard>
 )
 
 internal fun PowerBiDashboard.toDto() = PowerBiDashboardDto(key = key, name = name)

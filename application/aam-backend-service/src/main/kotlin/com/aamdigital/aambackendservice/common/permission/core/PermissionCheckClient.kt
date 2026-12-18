@@ -18,7 +18,31 @@ class PermissionCheckClient(
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
+    /**
+     * Like [checkPermissionsOrThrow], but answers "denied" for everyone if the check itself failed.
+     * That is for callers that can safely do without, e.g. skip a notification.
+     */
     fun checkPermissions(
+        userIds: List<String>,
+        entityId: String,
+        action: String = "read"
+    ): Map<String, Boolean> =
+        try {
+            checkPermissionsOrThrow(userIds, entityId, action)
+        } catch (exception: PermissionCheckFailedException) {
+            // ERROR, not WARN: denying means the notifications for this change are dropped, and WARN
+            // sits below the Sentry minimum event level, so this would otherwise go unnoticed
+            logger.error("Permission check request failed; denying by default", exception)
+            emptyMap()
+        }
+
+    /**
+     * @return for each user whether the action is permitted
+     * @throws PermissionCheckFailedException if the replication-backend could not answer the check
+     * (it is down, or rejected the request e.g. because the entity document does not exist),
+     * which is different from a user being denied
+     */
+    fun checkPermissionsOrThrow(
         userIds: List<String>,
         entityId: String,
         action: String = "read"
@@ -45,8 +69,8 @@ class PermissionCheckClient(
             request.action
         )
 
-        return try {
-            val responseBody =
+        val responseBody =
+            try {
                 replicationBackendClient
                     .post()
                     .uri("/permissions/check")
@@ -55,32 +79,35 @@ class PermissionCheckClient(
                     .retrieve()
                     .body(object : ParameterizedTypeReference<Map<String, PermissionCheckResult>>() {})
                     ?: emptyMap()
+            } catch (exception: Exception) {
+                throw PermissionCheckFailedException(entityId, exception)
+            }
 
-            responseBody.entries
-                .associate { entry ->
-                    val permissionValue = entry.value.permitted
-                    val errorCode = entry.value.error
+        return responseBody.entries
+            .associate { entry ->
+                val permissionValue = entry.value.permitted
+                val errorCode = entry.value.error
 
-                    if (errorCode != null) {
-                        logger.warn(
-                            "Permission check for user {} returned error: {}",
-                            entry.key,
-                            errorCode
-                        )
-                    } else if (permissionValue == null) {
-                        logger.warn("Unexpected permission check response payload for user {}", entry.key)
-                    }
-
-                    entry.key to (permissionValue ?: false)
+                if (errorCode != null) {
+                    logger.warn(
+                        "Permission check for user {} returned error: {}",
+                        entry.key,
+                        errorCode
+                    )
+                } else if (permissionValue == null) {
+                    logger.warn("Unexpected permission check response payload for user {}", entry.key)
                 }
-        } catch (exception: Exception) {
-            // ERROR, not WARN: denying means the notifications for this change are dropped, and WARN
-            // sits below the Sentry minimum event level, so this would otherwise go unnoticed
-            logger.error("Permission check request failed; denying notifications by default", exception)
-            emptyMap()
-        }
+
+                entry.key to (permissionValue ?: false)
+            }
     }
 }
+
+/** The permission check could not be answered, so it is unknown whether the user is permitted. */
+class PermissionCheckFailedException(
+    entityId: String,
+    cause: Throwable
+) : RuntimeException("Permission check for '$entityId' failed", cause)
 
 /**
  * Request payload sent to the replication-backend `/permissions/check` endpoint.

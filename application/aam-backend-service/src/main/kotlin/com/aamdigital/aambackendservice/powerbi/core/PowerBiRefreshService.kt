@@ -6,6 +6,7 @@ import com.aamdigital.aambackendservice.common.error.ExternalSystemException
 import com.aamdigital.aambackendservice.common.error.ForbiddenAccessException
 import com.aamdigital.aambackendservice.common.error.NotFoundException
 import com.aamdigital.aambackendservice.common.permission.core.PermissionCheckClient
+import com.aamdigital.aambackendservice.common.permission.core.PermissionCheckFailedException
 import com.aamdigital.aambackendservice.powerbi.client.PowerBiApiClient
 import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshLog
 import com.aamdigital.aambackendservice.powerbi.repository.PowerBiRefreshLogEntry
@@ -86,8 +87,14 @@ class PowerBiRefreshService(
         val requestId = startUnlessRunning(target, dashboardKey, userIdentifier)
         if (requestId == null) return PowerBiRefreshState(PowerBiRefreshStatus.RUNNING)
 
-        return awaitResult { apiClient.findRefresh(target.auth, target.dataset, requestId) }
-            ?: PowerBiRefreshState(status = PowerBiRefreshStatus.RUNNING, requestId = requestId)
+        val running = PowerBiRefreshState(status = PowerBiRefreshStatus.RUNNING, requestId = requestId)
+        return try {
+            awaitResult { apiClient.findRefresh(target.auth, target.dataset, requestId) } ?: running
+        } catch (ex: AamException) {
+            // the refresh has started, so a failed look at its progress must not be reported as a failed start
+            logger.warn("Could not follow the Power BI refresh {} of '{}': {}", requestId, dashboardKey, ex.message, ex)
+            running
+        }
     }
 
     /** Starts the refresh and records who did it, or why it did not start. */
@@ -178,11 +185,19 @@ class PowerBiRefreshService(
         dashboard: PowerBiDashboard,
         action: Action
     ): Boolean =
-        permissionCheckClient.checkPermissions(
-            userIds = listOf(userIdentifier),
-            entityId = PowerBiRefreshPermissionDocuments.documentId(dashboard.key),
-            action = action.permission
-        )[userIdentifier] == true
+        try {
+            permissionCheckClient.checkPermissionsOrThrow(
+                userIds = listOf(userIdentifier),
+                entityId = PowerBiRefreshPermissionDocuments.documentId(dashboard.key),
+                action = action.permission
+            )[userIdentifier] == true
+        } catch (ex: PermissionCheckFailedException) {
+            throw ExternalSystemException(
+                message = "The permissions could not be checked.",
+                cause = ex,
+                code = PowerBiError.PERMISSION_CHECK_FAILED
+            )
+        }
 
     /** A failed log write must not fail the refresh itself, which has already been started. */
     private fun record(

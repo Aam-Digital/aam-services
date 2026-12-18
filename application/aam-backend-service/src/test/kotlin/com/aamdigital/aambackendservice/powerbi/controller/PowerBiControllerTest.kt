@@ -9,7 +9,11 @@ import com.aamdigital.aambackendservice.powerbi.core.PowerBiError
 import com.aamdigital.aambackendservice.powerbi.core.PowerBiRefreshService
 import com.aamdigital.aambackendservice.powerbi.core.PowerBiSettings
 import com.aamdigital.aambackendservice.powerbi.core.PowerBiSettingsService
+import com.fasterxml.jackson.databind.exc.MismatchedInputException
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.fasterxml.jackson.module.kotlin.readValue
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -38,7 +42,9 @@ class PowerBiControllerTest {
     @CsvSource(
         "REFRESH_ALREADY_RUNNING, 409",
         "REFRESH_REJECTED, 422",
-        "REQUEST_FAILED, 502"
+        "REQUEST_FAILED, 502",
+        "SIGN_IN_FAILED, 502",
+        "PERMISSION_CHECK_FAILED, 502"
     )
     fun `Power BI errors of a start map to their HTTP status`(
         code: PowerBiError,
@@ -79,5 +85,20 @@ class PowerBiControllerTest {
 
         assertThat(body.clientSecretConfigured).isTrue()
         assertThat(body.toString()).doesNotContain("top-secret")
+    }
+
+    @Test
+    fun `a settings update must name the dashboards, as the ones left out are deleted`() {
+        val mapper = jacksonObjectMapper()
+
+        assertThatThrownBy {
+            mapper.readValue<UpdatePowerBiSettingsRequestDto>("""{"tenantId": "tenant", "clientId": "client"}""")
+        }.isInstanceOf(MismatchedInputException::class.java)
+        assertThat(
+            mapper
+                .readValue<UpdatePowerBiSettingsRequestDto>(
+                    """{"tenantId": "tenant", "clientId": "client", "dashboards": []}"""
+                ).dashboards
+        ).isEmpty()
     }
 }
