@@ -13,7 +13,7 @@ kotlin = "2.4.21"
 springBoot = "4.2.0"
 springDependencyManagement = "1.1.7"
 sentryPlugin = "6.28.0"
-ktlintPlugin = "14.2.0"
+ktlintPlugin = "15.0.1"
 # ktlint and jacoco are tool versions consumed by the ktlint {} and jacoco {} blocks.
 # Leaving them unset is not an option: Gradle 9.6.1 defaults to JaCoCo 0.8.14 and the
 # ktlint plugin 14.2.0 defaults to ktlint 1.5.0, both older than what we run.
