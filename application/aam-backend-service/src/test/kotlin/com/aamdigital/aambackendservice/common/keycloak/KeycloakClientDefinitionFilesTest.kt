@@ -126,6 +126,22 @@ class KeycloakClientDefinitionFilesTest {
     }
 
     @Test
+    fun `should let the aam-backend token carry exactly the roles of its service account, without full scope`() {
+        // When
+        val definition = KeycloakClientDefinitions.read(AAM_BACKEND_CLIENT)
+        val mapping = definition.clientScopeMappings["realm-management"].orEmpty().single()
+
+        // Then
+        assertThat(definition.clients.single().isFullScopeAllowed)
+            .describedAs("Keycloak deprecates 'Full scope allowed' and removes it in Keycloak 27")
+            .isFalse()
+        assertThat(mapping.client).isEqualTo("aam-backend")
+        assertThat(mapping.roles)
+            .describedAs("a role of the service account that is not mapped here is missing from its token")
+            .containsExactlyInAnyOrderElementsOf(definition.users.single().clientRoles["realm-management"])
+    }
+
+    @Test
     fun `should define the carbone render client as a confidential service account client`() {
         // When
         val client = KeycloakClientDefinitions.read(CARBONE_RENDER_CLIENT).clients.single()

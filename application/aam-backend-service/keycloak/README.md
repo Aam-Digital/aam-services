@@ -43,6 +43,10 @@ The service account holds these `realm-management` roles:
 | `manage-users` | Creating the Keycloak user of an external system on its first login (third-party-authentication). |
 | `view-users` | Looking up users by id (notification recipients) and by email (third-party-authentication); replication-backend reads users and their realm roles. |
 
+The same roles are mapped to the client (`clientScopeMappings`), and "Full scope allowed" is off: Keycloak
+deprecates that switch and removes it in Keycloak 27, and without it a token only carries the roles mapped to its
+client. A role of the service account that is not mapped is missing from the token.
+
 `manage-users` also allows reading users, but `view-users` stays because it is the documented role for reads.
 `query-users` (granted by older deployment scripts) is part of `view-users`, so importing the file removes it from a
 service account that still has it.
@@ -78,6 +82,7 @@ docker run --rm -v "$PWD:/definitions:ro" \
   -e IMPORT_FILES_LOCATIONS=/definitions/aam-backend-client.json \
   -e IMPORT_VARSUBSTITUTION_ENABLED=true \
   -e IMPORT_MANAGED_CLIENT=no-delete \
+  -e IMPORT_MANAGED_CLIENTSCOPEMAPPING=no-delete \
   -e IMPORT_REMOTE_STATE_ENABLED=false \
   -e IMPORT_CACHE_ENABLED=false \
   -e AAM_BACKEND_REALM=<realm> -e AAM_BACKEND_CLIENT_SECRET=<secret> \
@@ -88,6 +93,9 @@ docker run --rm -v "$PWD:/definitions:ro" \
 - **`IMPORT_MANAGED_CLIENT=no-delete` is required.** By default, clients that an earlier import of the realm
   created and the current files do not declare are deleted, e.g. `aam-backend` by any other import, or the
   render clients of other instances in the shared realm.
+- **`IMPORT_MANAGED_CLIENTSCOPEMAPPING=no-delete` is required.** `aam-backend-client.json` declares client scope
+  mappings, so by default the import also removes the scope mappings of every other client of the realm, e.g. those
+  of Keycloak's own clients.
 - **`IMPORT_REMOTE_STATE_ENABLED=false` is required.** Otherwise each import stores the clients it declared in a
   realm attribute, and the next import of that realm in default managed mode deletes those it does not declare
   itself, e.g. `aam-backend` when the deployment's own keycloak-config-cli job for the realm's shared configuration
@@ -116,9 +124,23 @@ perl -pe 's/\$\(env:(\w+)\)/$ENV{$1} \/\/ die "undefined variable $1\n"/ge' aam-
 
 `SKIP` leaves an existing client as it is; `OVERWRITE` recreates it under a new internal id.
 
+Partial import skips `clientScopeMappings`. Add them afterwards, for `aam-backend`:
+
+```shell
+roles=$(curl -sf "$KEYCLOAK_URL/admin/realms/$AAM_BACKEND_REALM/clients?clientId=realm-management" -H "Authorization: Bearer $ADMIN_TOKEN" | jq -r '.[0].id')
+client=$(curl -sf "$KEYCLOAK_URL/admin/realms/$AAM_BACKEND_REALM/clients?clientId=aam-backend" -H "Authorization: Bearer $ADMIN_TOKEN" | jq -r '.[0].id')
+curl -sf "$KEYCLOAK_URL/admin/realms/$AAM_BACKEND_REALM/clients/$roles/roles" -H "Authorization: Bearer $ADMIN_TOKEN" \
+  | jq '[.[] | select(.name == ("manage-clients", "manage-realm", "manage-users", "view-users"))]' \
+  | curl -sf -X POST "$KEYCLOAK_URL/admin/realms/$AAM_BACKEND_REALM/clients/$client/scope-mappings/clients/$roles" \
+      -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' -d @-
+```
+
+Or in the admin console: **Clients > aam-backend > Client scopes > aam-backend-dedicated > Scope > Assign role**,
+filter by clients, and assign the four `realm-management` roles.
+
 ## Changing the files
 
 The path `/opt/app/keycloak/` and the file and variable names above are a public contract; changing one is a
 breaking change and goes into the release notes. Code that needs another permission for `aam-backend` adds the
-role to `aam-backend-client.json` and to the role table, covers the call in
+role to `aam-backend-client.json` (to the service account and to `clientScopeMappings`) and to the role table, covers the call in
 `KeycloakClientDefinitionsIntegrationTest`, and says so in the release notes.

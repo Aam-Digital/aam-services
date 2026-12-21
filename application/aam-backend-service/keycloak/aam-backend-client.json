@@ -15,13 +15,26 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
-      "fullScopeAllowed": true,
+      "fullScopeAllowed": false,
       "defaultClientScopes": [
         "roles",
         "kc-admin-api"
       ]
     }
   ],
+  "clientScopeMappings": {
+    "realm-management": [
+      {
+        "client": "aam-backend",
+        "roles": [
+          "manage-clients",
+          "manage-realm",
+          "manage-users",
+          "view-users"
+        ]
+      }
+    ]
+  },
   "users": [
     {
       "username": "service-account-aam-backend",
