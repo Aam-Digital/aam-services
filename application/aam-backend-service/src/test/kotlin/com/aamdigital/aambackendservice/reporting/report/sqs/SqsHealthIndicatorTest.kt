@@ -9,6 +9,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.boot.health.contributor.Status
+import org.springframework.boot.test.context.runner.ApplicationContextRunner
 
 class SqsHealthIndicatorTest {
     private lateinit var mockWebServer: MockWebServer
@@ -59,5 +60,22 @@ class SqsHealthIndicatorTest {
         mockWebServer.shutdown()
 
         assertThat(indicator.health().status).isEqualTo(Status.DOWN)
+    }
+
+    @Test
+    fun `should only exist while reporting is enabled`() {
+        val runner =
+            ApplicationContextRunner()
+                .withBean(
+                    SqsClientConfiguration::class.java,
+                    { SqsClientConfiguration("http://sqs:4984", "admin", "secret") }
+                ).withUserConfiguration(SqsHealthIndicator::class.java)
+
+        runner.withPropertyValues("features.reporting.enabled=true").run { context ->
+            assertThat(context).hasSingleBean(SqsHealthIndicator::class.java)
+        }
+        runner.withPropertyValues("features.reporting.enabled=false").run { context ->
+            assertThat(context).doesNotHaveBean(SqsHealthIndicator::class.java)
+        }
     }
 }
