@@ -38,6 +38,18 @@ management:
     health:
       probes:
         enabled: true
+      # Anonymous callers (monitors) see which dependency is down, not its details.
+      show-components: always
+      cache:
+        # The aggregate is public and each uncached call probes CouchDB and SQS. Readiness and
+        # liveness are never cached.
+        time-to-live: 30s
+  health:
+    # Boot's mail indicator opens an SMTP connection per call: it reported DOWN on instances without
+    # email (empty SPRING_MAIL_HOST) and, with email, turned every instance DOWN at once on a shared
+    # SMTP provider outage. Mail reachability is not part of this backend's health.
+    mail:
+      enabled: false
   endpoints:
     web:
       exposure:

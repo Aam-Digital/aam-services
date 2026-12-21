@@ -50,6 +50,30 @@ See the [ndb-setup repository](https://github.com/Aam-Digital/ndb-setup) for too
 
 For instructions to enable the backend in an overall system: [ndb-setup README](https://github.com/Aam-Digital/ndb-setup?tab=readme-ov-file#api-integrations-and-sql-reports)
 
+## Health checks
+
+Two endpoints answer two different questions. Paths are relative to the context path
+(`SERVER_SERVLET_CONTEXT_PATH`, `/api` by default) and are anonymous.
+
+| Endpoint | Question | Used by |
+|---|---|---|
+| `/actuator/health/readiness` | Is the backend started and serving? | Docker `HEALTHCHECK` (built into the image), Kubernetes readiness probe |
+| `/actuator/health/liveness` | Is the JVM alive? | Kubernetes liveness probe |
+| `/actuator/health` | Is everything the backend depends on reachable? | external monitoring |
+
+The aggregate `/actuator/health` lists a `couchDb` component (reachable and accepts the configured
+credentials) and, while reporting is enabled, an `sqs` component. It answers `503` while one is down,
+and the response names which. Results are cached for 30 seconds, so a frequent monitor does not
+probe the dependencies on every call; the worst case without cache is the sum of the probe timeouts
+(about 5s per dependency).
+
+Dependencies are kept out of readiness and liveness on purpose: Docker and Kubernetes _act_ on those
+(restart, stop routing traffic, hold back services that wait for the backend), and restarting the
+backend does not fix a CouchDB or SQS outage. A monitor only reports, so it uses the aggregate.
+Mail reachability is not part of the backend's health.
+
+Kubernetes ignores the Dockerfile `HEALTHCHECK`; configure its probes against the paths above.
+
 ## Deployment topology
 
 In production each Aam Digital instance runs its **own data stack**: its own CouchDB
