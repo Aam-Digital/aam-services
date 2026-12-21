@@ -23,8 +23,10 @@ data class NotificationRuleDto(
     /** Optional in the frontend model, so a rule saved without a name has no label at all. */
     val label: String? = null,
     val notificationType: NotificationType,
-    val entityType: String,
-    val changeType: List<String>,
+    /** Optional in the frontend model (no entity type picked yet); such a rule is skipped. */
+    val entityType: String? = null,
+    /** Optional in the frontend model; a rule without change types never matches. */
+    val changeType: List<String>? = null,
     val conditions: JsonNode,
     val enabled: Boolean
 )
