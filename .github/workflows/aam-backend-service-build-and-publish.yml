@@ -1,13 +1,9 @@
 name: aam-backend-service-build-and-publish
 
 on:
+  # No `paths` filter for pull requests: `test` and `build` are required checks, so a pull request that does not
+  # start them (docs, other workflows, the Keycloak module, renovate.json) could never be merged.
   pull_request:
-    paths:
-      - '.github/workflows/aam-backend-service-build-and-publish.yml'
-      - '.github/workflows/_module-release.yml'
-      # test and build are required checks: a PR that only changes this workflow would never get them
-      - '.github/workflows/pr-title-lint.yml'
-      - 'application/aam-backend-service/**'
   push:
     tags:
       - 'aam-backend-service/**'
