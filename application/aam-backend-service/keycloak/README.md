@@ -104,7 +104,9 @@ docker run --rm -v "$PWD:/definitions:ro" \
   since the last import into the realm, so a client deleted by hand is not recreated.
 - **Check that the realm exists first** (`GET /admin/realms/<realm>` returns 200): keycloak-config-cli creates a
   realm it does not find, so a wrong name yields a new, almost empty realm instead of an error.
-- The import makes the client and its service account match the file, including resetting hand-made changes.
+- The import makes the client and its service account match the file, including resetting hand-made changes. Scope
+  mappings are only added (`no-delete`): one added to `aam-backend` by hand stays, remove it in the admin console
+  (**Clients > aam-backend > Client scopes > aam-backend-dedicated > Scope**).
   It removes the realm's default client scopes (`basic`, `profile`, ...) from the client; the token of a service
   account still has `sub`, so the services are not affected. The `service_account` scope that Keycloak adds
   itself stays.

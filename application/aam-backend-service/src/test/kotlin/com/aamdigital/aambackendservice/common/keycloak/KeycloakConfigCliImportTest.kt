@@ -127,6 +127,8 @@ class KeycloakConfigCliImportTest {
             )
         assertThat(realmManagementRolesOf(realm, serviceAccountId)).hasSize(oldRoles.size)
         assertThat(defaultScopesOf(realm, backendId)).hasSizeGreaterThan(1)
+        val otherClientsScopeMappings = otherClientsScopeMappingsOf(realm)
+        assertThat(otherClientsScopeMappings.values.flatten()).isNotEmpty()
 
         // When the definition is imported with the secret the deployment passes in
         KeycloakConfigCli.import(
@@ -161,7 +163,32 @@ class KeycloakConfigCliImportTest {
                 .fetchToken("aam-backend", "new-secret", "config-cli-existing")
         val claims = jacksonObjectMapper().readTree(Base64.getUrlDecoder().decode(checkNotNull(token).split(".")[1]))
         assertThat(claims.get("sub").textValue()).isEqualTo(serviceAccountId)
+        // with the roles mapped to the client, as "Full scope allowed" is off
+        assertThat(claims.at("/resource_access/realm-management/roles").map { it.textValue() })
+            .containsExactlyInAnyOrder("manage-clients", "manage-realm", "manage-users", "view-users")
+        assertThat(otherClientsScopeMappingsOf(realm))
+            .describedAs("the scope mappings of Keycloak's own clients stay as they are")
+            .isEqualTo(otherClientsScopeMappings)
     }
+
+    /** The client-level scope mappings of every client but aam-backend: client id to "role client/role" names. */
+    private fun otherClientsScopeMappingsOf(realm: RealmResource): Map<String, List<String>> =
+        realm
+            .clients()
+            .findAll()
+            .filter { it.clientId != "aam-backend" }
+            .associate { client ->
+                client.clientId to
+                    realm
+                        .clients()
+                        .get(client.id)
+                        .scopeMappings
+                        .all
+                        .clientMappings
+                        .orEmpty()
+                        .flatMap { (roleClient, mapping) -> mapping.mappings.map { "$roleClient/${it.name}" } }
+                        .sorted()
+            }
 
     @Test
     fun `should leave the render clients of other instances in the shared realm alone`() {

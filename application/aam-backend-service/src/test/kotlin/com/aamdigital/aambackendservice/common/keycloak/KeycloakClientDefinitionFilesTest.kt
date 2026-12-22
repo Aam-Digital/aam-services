@@ -129,7 +129,8 @@ class KeycloakClientDefinitionFilesTest {
     fun `should let the aam-backend token carry exactly the roles of its service account, without full scope`() {
         // When
         val definition = KeycloakClientDefinitions.read(AAM_BACKEND_CLIENT)
-        val mapping = definition.clientScopeMappings["realm-management"].orEmpty().single()
+        assertThat(definition.clientScopeMappings.keys).containsExactly("realm-management")
+        val mapping = definition.clientScopeMappings.getValue("realm-management").single()
 
         // Then
         assertThat(definition.clients.single().isFullScopeAllowed)
