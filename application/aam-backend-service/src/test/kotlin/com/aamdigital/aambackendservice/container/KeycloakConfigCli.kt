@@ -20,6 +20,7 @@ object KeycloakConfigCli {
         mapOf(
             "IMPORT_VARSUBSTITUTION_ENABLED" to "true",
             "IMPORT_MANAGED_CLIENT" to "no-delete",
+            "IMPORT_MANAGED_CLIENTSCOPEMAPPING" to "no-delete",
             "IMPORT_REMOTE_STATE_ENABLED" to "false",
             "IMPORT_CACHE_ENABLED" to "false"
         )
