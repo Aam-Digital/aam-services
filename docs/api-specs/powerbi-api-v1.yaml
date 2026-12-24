@@ -1,0 +1,198 @@
+openapi: 3.0.3
+info:
+  title: Aam Digital - Power BI API
+  description: |-
+    Lets users of the Aam Digital app start a refresh of a Power BI dataset (dashboard) and read its status.
+    The Power BI service principal and the dashboards are configured by administrators through the
+    [admin API](admin-api-v1.yaml) (`/v1/admin/powerbi/settings`).
+
+    Only available if the module is enabled (`powerbi` in `/actuator/features`).
+
+    Each dashboard has a `PowerBiRefresh:<key>` document in the app database. The user endpoints are checked
+    against the user's permissions on that document: `read` to see a dashboard and its status, `update` to
+    start a refresh.
+  version: 1.0.0
+servers:
+  - url: /v1/powerbi
+security:
+  - appUser: [ ]
+paths:
+  /dashboard:
+    get:
+      summary: The dashboards the user may see
+      tags:
+        - dashboard
+      responses:
+        200:
+          description: Dashboards with `read` permission, possibly none
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 100
+                items:
+                  $ref: '#/components/schemas/Dashboard'
+        400:
+          $ref: '#/components/responses/BadRequest'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+        502:
+          $ref: '#/components/responses/PowerBiError'
+
+  /dashboard/{dashboardKey}/refresh:
+    parameters:
+      - $ref: '#/components/parameters/dashboardKey'
+    get:
+      summary: The latest refresh of the dashboard's dataset
+      tags:
+        - dashboard
+      responses:
+        200:
+          description: The latest refresh, `NONE` if the dataset has never been refreshed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshState'
+        400:
+          $ref: '#/components/responses/BadRequest'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+        404:
+          $ref: '#/components/responses/NotFound'
+        502:
+          $ref: '#/components/responses/PowerBiError'
+    post:
+      summary: Start a refresh of the dashboard's dataset
+      description: |-
+        Starts a refresh unless one is running, then waits a short while (30 seconds by default) for it to finish.
+        If it is still running then, the answer has the status `RUNNING`: read the status with `GET` later.
+        Each refresh counts towards the dataset's daily refresh limit in Power BI.
+      tags:
+        - dashboard
+      responses:
+        200:
+          description: The started refresh, `COMPLETED`, `FAILED` or still `RUNNING`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshState'
+        400:
+          $ref: '#/components/responses/BadRequest'
+        401:
+          $ref: '#/components/responses/Unauthorized'
+        403:
+          $ref: '#/components/responses/Forbidden'
+        404:
+          $ref: '#/components/responses/NotFound'
+        409:
+          description: A refresh of the dataset is already running (`REFRESH_ALREADY_RUNNING`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        422:
+          description: Power BI rejected the refresh, e.g. because the daily limit is reached (`REFRESH_REJECTED`, with Power BI's message); no access to the workspace is a 502 (`REQUEST_FAILED`) instead
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        502:
+          $ref: '#/components/responses/PowerBiError'
+
+components:
+  securitySchemes:
+    appUser:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token of a user signed in to the Aam Digital app (issued to the app's Keycloak client).
+  parameters:
+    dashboardKey:
+      in: path
+      name: dashboardKey
+      required: true
+      schema:
+        type: string
+        pattern: '^[a-z0-9][a-z0-9-]{0,49}$'
+  responses:
+    BadRequest:
+      description: Invalid request, e.g. invalid settings (`INVALID_SETTINGS`) or no subject in the token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: No valid access token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Missing permission (`ACCESS_DENIED`), or not a user of the app
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: No such dashboard (`DASHBOARD_NOT_FOUND`) or no credentials configured (`NOT_CONFIGURED`)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    PowerBiError:
+      description: Power BI could not be reached or answered unexpectedly (`REQUEST_FAILED`, `RESPONSE_PARSING_ERROR`), or rejected the sign-in with the configured credentials (`SIGN_IN_FAILED`)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Dashboard:
+      type: object
+      required: [ key, name ]
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+    RefreshState:
+      type: object
+      required: [ status ]
+      properties:
+        status:
+          type: string
+          enum: [ NONE, RUNNING, COMPLETED, FAILED ]
+        startTime:
+          type: string
+          format: date-time
+          nullable: true
+        endTime:
+          type: string
+          format: date-time
+          nullable: true
+        refreshesToday:
+          type: integer
+          nullable: true
+          description: >
+            How many refreshes of any kind (e.g. scheduled ones too) started today, as far as Power BI's recent
+            history reaches. A day begins at midnight in the time zone of the dataset's refresh settings, which is
+            the day Power BI counts its daily refresh limit in. Only set in the status response, not when a refresh
+            is started, and missing if Power BI does not tell the time zone or it is not one that is known here
+            (Power BI's Windows zone names are mapped for the zones from the Americas to north and central Asia).
+        nextResetAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: >
+            When the next day begins in that time zone, so when the count of refreshesToday starts again. Set
+            together with refreshesToday.
+    Error:
+      type: object
+      properties:
+        errorCode:
+          type: string
+        errorMessage:
+          type: string

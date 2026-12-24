@@ -38,7 +38,8 @@ data class ContractModule(
                 "notification",
                 "skill",
                 "third-party-authentication",
-                "admin"
+                "admin",
+                "powerbi"
             ).map(::ContractModule)
 
         /** The module owning a request path (by `/v1/<name>` prefix), or null. */

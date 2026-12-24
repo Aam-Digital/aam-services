@@ -53,6 +53,11 @@ test_patterns = [
   "**/spec_*.*",
 ]
 
+# The request bodies of the e2e tests contain made-up client secrets, which are no secrets.
+[[ignore]]
+rules = ["checkov:CKV_SECRET_6"]
+file_patterns = ["**/src/test/resources/database/documents/**"]
+
 [smells]
 mode = "comment"
 
