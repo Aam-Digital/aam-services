@@ -44,4 +44,10 @@ RUN chmod -R a+rX /opt/app/keycloak
 ARG APPLICATION_VERSION=
 ENV APPLICATION_VERSION=${APPLICATION_VERSION}
 EXPOSE 8080
+# Probes readiness ("started and serving") and deliberately not the aggregate /actuator/health: the
+# aggregate includes CouchDB and SQS, and restarting the backend does not fix their outage. Liveness
+# is not used because it is already UP before startup has finished. Port and context path follow the
+# per-instance settings; the sed keeps a context path of "/" from producing "//actuator".
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=5s --retries=3 \
+  CMD wget -q -O /dev/null "http://localhost:${SERVER_PORT:-8080}$(echo "${SERVER_SERVLET_CONTEXT_PATH:-/api}" | sed 's:/*$::')/actuator/health/readiness" || exit 1
 CMD ./bin/aam-backend-service
