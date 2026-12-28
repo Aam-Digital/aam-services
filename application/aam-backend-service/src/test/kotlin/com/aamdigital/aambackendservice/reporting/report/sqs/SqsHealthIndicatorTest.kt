@@ -8,6 +8,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.boot.health.contributor.Status
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
 
@@ -46,6 +48,14 @@ class SqsHealthIndicatorTest {
         mockWebServer.enqueue(MockResponse().setResponseCode(404))
 
         assertThat(indicator.health().status).isEqualTo(Status.UP)
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [502, 503, 504])
+    fun `should be DOWN when a proxy in front of SQS cannot reach it`(gatewayStatus: Int) {
+        mockWebServer.enqueue(MockResponse().setResponseCode(gatewayStatus))
+
+        assertThat(indicator.health().status).isEqualTo(Status.DOWN)
     }
 
     @Test

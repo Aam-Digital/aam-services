@@ -64,8 +64,10 @@ Two endpoints answer two different questions. Paths are relative to the context 
 The aggregate `/actuator/health` lists a `couchDb` component (reachable and accepts the configured
 credentials) and, while reporting is enabled, an `sqs` component. It answers `503` while one is down,
 and the response names which. Results are cached for 30 seconds, so a frequent monitor does not
-probe the dependencies on every call; the worst case without cache is the sum of the probe timeouts
-(about 5s per dependency).
+probe the dependencies on every call. Without cache, the dependencies are probed one after another,
+each with a 2s connect and a 3s read timeout. An unreachable dependency therefore usually adds up to
+about 5s, but this is not a hard limit: the read timeout restarts whenever data arrives. Give the
+monitor a timeout above 10s.
 
 Dependencies are kept out of readiness and liveness on purpose: Docker and Kubernetes _act_ on those
 (restart, stop routing traffic, hold back services that wait for the backend), and restarting the

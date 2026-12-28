@@ -4,6 +4,7 @@ import com.aamdigital.aambackendservice.reporting.ConditionalOnReportingEnabled
 import com.aamdigital.aambackendservice.reporting.report.di.SqsClientConfiguration
 import org.springframework.boot.health.contributor.Health
 import org.springframework.boot.health.contributor.HealthIndicator
+import org.springframework.http.HttpStatus
 import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClient
@@ -15,8 +16,9 @@ import java.time.Duration
  * while reporting is enabled, because reporting is the only module that needs SQS.
  *
  * Reachability only: SQS has no health endpoint, and its only authenticated requests are real
- * queries. `GET /` answers with its server info without checking credentials; any HTTP response,
- * including an error status, proves SQS is up. Only a connection failure or timeout counts as down.
+ * queries. `GET /` answers with its server info without checking credentials; an HTTP response,
+ * including an error status, proves SQS is up. Down is a connection failure, a timeout or a gateway
+ * status (502, 503, 504), with which a reverse proxy in front of SQS reports that it is unreachable.
  * Wrong SQS credentials are therefore not detected here.
  */
 @Component
@@ -45,8 +47,17 @@ class SqsHealthIndicator(
                 .toBodilessEntity()
             Health.up().build()
         } catch (e: RestClientResponseException) {
-            Health.up().build()
+            if (e.statusCode in GATEWAY_ERRORS) {
+                Health.down().withDetail("reason", "HTTP ${e.statusCode.value()}").build()
+            } else {
+                Health.up().build()
+            }
         } catch (e: Exception) {
             Health.down().withDetail("reason", e.javaClass.simpleName).build()
         }
+
+    private companion object {
+        val GATEWAY_ERRORS =
+            setOf(HttpStatus.BAD_GATEWAY, HttpStatus.SERVICE_UNAVAILABLE, HttpStatus.GATEWAY_TIMEOUT)
+    }
 }
