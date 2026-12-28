@@ -245,6 +245,9 @@ and the other ways to import it):
   ```
 - In the **dummy-realm**, open **Realm settings > Action > Partial import**, select `/tmp/aam-backend-client.import.json`,
   choose the resources **Users** and **Clients**, and import it.
+- Partial import skips the roles the client's tokens may carry: open **Clients > aam-backend > Client scopes >
+  aam-backend-dedicated > Scope > Assign role**, filter by clients, and assign the `realm-management` roles
+  `manage-clients`, `manage-realm`, `manage-users` and `view-users`. Without them its Admin API calls fail with 403.
 - Copy the secret into `REPLICATION_BACKEND_KEYCLOAK_ADMIN_CLIENT_SECRET` in your `.env` (see Step 4).
 
 `aam-backend-service` uses the `manage-clients` role of this client to create the client scopes its API modules

@@ -48,6 +48,8 @@ object KeycloakClientDefinitions {
     /**
      * Imports the clients and service account users of [fileName] into [realm] with Keycloak's partial import.
      * What exists in the realm already is left as it is, so importing twice is harmless.
+     * Partial import skips client scope mappings, so they are added afterwards, as the README tells deployments
+     * that use it.
      */
     fun import(
         keycloak: Keycloak,
@@ -67,6 +69,34 @@ object KeycloakClientDefinitions {
             check(response.status == HTTP_OK) {
                 "Importing $fileName into realm $realm failed with HTTP ${response.status}: " +
                     response.readEntity(String::class.java)
+            }
+        }
+        addClientScopeMappings(keycloak, realm, definition)
+    }
+
+    private fun addClientScopeMappings(
+        keycloak: Keycloak,
+        realm: String,
+        definition: RealmRepresentation
+    ) {
+        val clients = keycloak.realm(realm).clients()
+        definition.clientScopeMappings.orEmpty().forEach { (roleClientId, mappings) ->
+            val roleClient = clients.findByClientId(roleClientId).single()
+            mappings.forEach { mapping ->
+                val client = clients.findByClientId(mapping.client).single()
+                val roles =
+                    mapping.roles.map {
+                        clients
+                            .get(roleClient.id)
+                            .roles()
+                            .get(it)
+                            .toRepresentation()
+                    }
+                clients
+                    .get(client.id)
+                    .scopeMappings
+                    .clientLevel(roleClient.id)
+                    .add(roles)
             }
         }
     }
