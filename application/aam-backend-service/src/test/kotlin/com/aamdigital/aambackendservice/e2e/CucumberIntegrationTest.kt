@@ -336,6 +336,15 @@ class CucumberIntegrationTest(
         }
     }
 
+    @Then("the client receives value {} at json path {}")
+    @Throws(Throwable::class)
+    fun `the client receives value at json path`(
+        value: String,
+        jsonPointer: String
+    ) {
+        Assert.assertEquals(value, parseBodyToObjectNode()?.at(jsonPointer)?.textValue())
+    }
+
     @Then("the access token contains client scope {word}")
     fun `the access token contains client scope`(scope: String) {
         val scopes =
