@@ -163,9 +163,16 @@ class KeycloakConfigCliImportTest {
                 .fetchToken("aam-backend", "new-secret", "config-cli-existing")
         val claims = jacksonObjectMapper().readTree(Base64.getUrlDecoder().decode(checkNotNull(token).split(".")[1]))
         assertThat(claims.get("sub").textValue()).isEqualTo(serviceAccountId)
-        // with the roles mapped to the client, as "Full scope allowed" is off
+        // with the roles mapped to the client, as "Full scope allowed" is off, and the two roles "view-users" includes
         assertThat(claims.at("/resource_access/realm-management/roles").map { it.textValue() })
-            .containsExactlyInAnyOrder("manage-clients", "manage-realm", "manage-users", "view-users")
+            .containsExactlyInAnyOrder(
+                "manage-clients",
+                "manage-realm",
+                "manage-users",
+                "view-users",
+                "query-groups",
+                "query-users"
+            )
         assertThat(otherClientsScopeMappingsOf(realm))
             .describedAs("the scope mappings of Keycloak's own clients stay as they are")
             .isEqualTo(otherClientsScopeMappings)
